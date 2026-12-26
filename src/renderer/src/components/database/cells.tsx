@@ -205,9 +205,10 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
   // Focus comes back to the cell in the same step the editor goes away: keys typed right after
   // Enter must not fall between the two. `move` goes on to a neighbour (Tab); `late` is what was
   // pressed while the value was still being saved: arrows and Tab first, then the letters, which
-  // open the cell they were meant for.
-  const comingBack = useRef<{ move?: 'down' | 'right' | 'left'; late: Late } | null>(null);
-  const backToCell = (move?: 'down' | 'right' | 'left', late: Late = { moves: [], typed: '' }): void => {
+  // open the cell they were meant for. It is read only when the editor is gone: a key can still
+  // reach the editor between the answer and the redraw.
+  const comingBack = useRef<{ move?: 'down' | 'right' | 'left'; late: () => Late } | null>(null);
+  const backToCell = (move?: 'down' | 'right' | 'left', late: () => Late = () => ({ moves: [], typed: '' })): void => {
     comingBack.current = { move, late };
     setEditing(null);
   };
@@ -220,8 +221,9 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
     if (active !== null && active !== document.body && !ref.current?.contains(active)) return;
     ref.current?.focus();
     if (back.move) onMove?.(back.move);
-    for (const m of back.late.moves) document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { ...m, bubbles: true, cancelable: true }));
-    if (back.late.typed !== '') document.activeElement?.dispatchEvent(new CustomEvent(SEED_EVENT, { detail: back.late.typed }));
+    const late = back.late();
+    for (const m of late.moves) document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { ...m, bubbles: true, cancelable: true }));
+    if (late.typed !== '') document.activeElement?.dispatchEvent(new CustomEvent(SEED_EVENT, { detail: late.typed }));
   }, [editing]);
 
   // Letters typed into the cell before this one while it was still saving (Tab, then typing).
@@ -380,7 +382,7 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
             // value from another window is not overwritten)
             if (text === initialText(prop, value)) {
               setError(null);
-              backToCell(then, lateKeys());
+              backToCell(then, lateKeys);
               return true;
             }
             let next: unknown = text;
@@ -393,7 +395,7 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
             } else if (prop.type !== 'title' && text.trim() === '') next = null;
             const ok = await save(next);
             if (!ok) return false;
-            backToCell(then, lateKeys());
+            backToCell(then, lateKeys);
             return true;
           }}
         />

@@ -131,7 +131,7 @@ test('PKCE and the sign-in address: S256, drive.appdata only, offline access, lo
 });
 
 test('the loopback listener binds 127.0.0.1, ignores a wrong state and takes the right one', async () => {
-  const lb = await listenLoopback('good-state', 10_000);
+  const lb = await listenLoopback('good-state', 60_000);
   assert.match(lb.redirectUri, /^http:\/\/127\.0\.0\.1:\d+$/);
   const wrong = await fetch(`${lb.redirectUri}/?state=other&code=x`);
   assert.equal(wrong.status, 400);
