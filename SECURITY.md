@@ -8,4 +8,5 @@ Only the latest release gets fixes. This is a small volunteer project, so there 
 
 - Notes are stored unencrypted in `%APPDATA%\Atuwa`. Someone with access to your Windows account can read them. This is by design.
 - Google Drive copies are encrypted on your PC with your passphrase. The Google sign-in and backup key are stored sealed by Windows.
+- A web bookmark makes the app read the address you give it. Addresses on your own network are refused, but a hostile site that changes its DNS answer at the right moment could get past that check. Only bookmark sites you trust.
 - Releases are not code-signed yet. Download only from this repository's Releases page and check the SHA-256.

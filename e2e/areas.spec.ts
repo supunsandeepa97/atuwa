@@ -159,6 +159,8 @@ test('a table grows and shrinks from its handles and keeps its words', async () 
   };
   await row('Insert row below');
   await expect(table.locator('tr')).toHaveCount(3);
+  // two changes within half a second are one step for undo, as in any editor
+  await page.waitForTimeout(700);
   await row('Remove row');
   await expect(table.locator('tr')).toHaveCount(2);
   await page.keyboard.press('Control+z');
@@ -168,6 +170,60 @@ test('a table grows and shrinks from its handles and keeps its words', async () 
   await saved(page);
   await closeApp(run);
   expect(run.problems).toEqual([]);
+});
+
+test('at the largest zoom, in the smallest window, nothing is cut off and the page keeps half of it', async () => {
+  const run = await launch();
+  const { page } = run;
+  await newPage(page, 'Zoomed');
+  await run.app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0]!;
+    const [width, height] = w.getMinimumSize();
+    w.setSize(width!, height!);
+  });
+  const before = await page.evaluate(() => window.innerWidth);
+  for (let i = 0; i < 14; i += 1) await page.keyboard.press('Control+=');
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(before / 1.9);
+  await page.waitForTimeout(300);
+  const page0 = await page.evaluate(() => ({
+    wide: document.documentElement.scrollWidth - window.innerWidth,
+    main: document.querySelector('main')!.getBoundingClientRect().width / window.innerWidth,
+  }));
+  expect(page0.wide).toBeLessThanOrEqual(0);
+  expect(page0.main).toBeGreaterThanOrEqual(0.49);
+  for (const open of ['Control+p', 'Control+,', 'trash']) {
+    if (open === 'trash') await page.getByTestId('open-trash').click();
+    else await page.keyboard.press(open);
+    const box = page.getByRole('dialog').first();
+    await expect(box).toBeVisible();
+    const r = await box.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { left: b.left, top: b.top, right: window.innerWidth - b.right, bottom: window.innerHeight - b.bottom, sideways: el.scrollWidth - el.clientWidth };
+    });
+    expect(Math.min(r.left, r.top, r.right, r.bottom), `${open} ${JSON.stringify(r)}`).toBeGreaterThanOrEqual(0);
+    expect(r.sideways, `${open} ${JSON.stringify(r)}`).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  await closeApp(run);
+});
+
+test('Shift+Enter leaves a code block, and Ctrl+\\ hides and shows the sidebar', async () => {
+  const run = await launch();
+  const { page } = run;
+  await newPage(page, 'Keys');
+  await slash(page, 'code', 'Code');
+  await page.keyboard.type('a = 1');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('after it');
+  await expect(editorBlocks(page, 'codeBlock')).not.toContainText('after it');
+  await expect(editorBlocks(page, 'paragraph').filter({ hasText: 'after it' })).toHaveCount(1);
+  await page.keyboard.press('Control+\\');
+  await expect(page.getByTestId('sidebar')).toHaveCount(0);
+  await page.keyboard.press('Control+\\');
+  await expect(page.getByTestId('sidebar')).toHaveCount(1);
+  await saved(page);
+  await closeApp(run);
 });
 
 test('on a 125 % and a 150 % screen nothing is cut off at the smallest window', async () => {

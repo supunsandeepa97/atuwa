@@ -83,6 +83,7 @@ Atuwa doesn't update itself. To update, run the newer installer. If Atuwa is ope
 - A video plays in the page if Atuwa can decode it; others open in your video player.
 - The interface is in English. You can write and search in other scripts, including Sinhala and Tamil.
 - It has not been checked with a screen reader.
+- A very long page (about 5,000 blocks) takes one to two seconds to open.
 
 ## Where your notes are
 
