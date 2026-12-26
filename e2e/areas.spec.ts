@@ -204,7 +204,7 @@ test('at the largest zoom, in the smallest window, nothing is cut off and the pa
     expect(r.sideways, `${open} ${JSON.stringify(r)}`).toBeLessThanOrEqual(1);
     if (open === 'Control+p') {
       // the list still has room for a result
-      await expect.poll(() => box.getByRole('option').first().evaluate((el) => {
+      await expect.poll(() => box.locator('[role="listbox"] [role="option"]').first().evaluate((el) => {
         const o = el.getBoundingClientRect(); const list = el.closest('[role="listbox"]')!.parentElement!.getBoundingClientRect();
         return Math.min(o.bottom, list.bottom) - Math.max(o.top, list.top);
       })).toBeGreaterThan(16);
