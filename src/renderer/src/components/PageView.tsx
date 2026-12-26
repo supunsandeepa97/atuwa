@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from '@blocknote/core/extensions';
-import { getDefaultReactSlashMenuItems, SideMenu, SideMenuController, SuggestionMenuController, useCreateBlockNote } from '@blocknote/react';
+import { getDefaultReactSlashMenuItems, SideMenu, SideMenuController, useCreateBlockNote } from '@blocknote/react';
 import type { DefaultReactSuggestionItem, SideMenuProps } from '@blocknote/react';
 import { getMultiColumnSlashMenuItems, multiColumnDropCursor } from '@blocknote/xl-multi-column';
 import { AlertTriangle, CalendarDays, Database, CheckSquare, File as FileIcon, FilePlus, FileText, Film, Globe, Image as ImageIcon, ImagePlus, Link2, Music, Info, ListTree, Lock, MessageSquareText, MoreHorizontal, RotateCcw, Sigma, SmilePlus, Star, Table, Trash2, X } from 'lucide-react';
@@ -17,6 +17,7 @@ import { formatDate, headingsOf, schema } from '../editor/schema.tsx';
 import type { Heading, NotesEditor, NotesPartialBlock } from '../editor/schema.tsx';
 import { makeBlockMenu } from '../editor/BlockMenu.tsx';
 import { markFreshPicker, uploadFile } from '../editor/media.tsx';
+import { SuggestList, useSuggest } from '../editor/suggest.tsx';
 import { call, isCommandError, onEvent } from '../lib/bridge.ts';
 import { t } from '../strings/index.ts';
 import { blockNoteDictionary } from '../strings/editor.ts';
@@ -704,6 +705,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     };
   }, [editor, loaded, page.id, readOnly]);
 
+  const suggest = useSuggest(editor);
   const getMentionItems = async (query: string): Promise<DefaultReactSuggestionItem[]> => {
     const pages = await call('page.suggest', { text: query, limit: 8 });
     const dates = dateItems(query).map(({ label, date }) => ({
@@ -822,6 +824,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
 
   /** F6 leaves the editor for the sidebar; Shift+F6 goes back to the title. */
   const onEditorKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (suggest.hold(e)) return;
     // On a Mac, Command and an arrow go to the end or start of the line. With the caret there already,
     // the editor would select a picture next to it, and what is typed next would be lost.
     if (isMac && e.metaKey && !e.shiftKey && !e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
@@ -1481,8 +1484,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
           sideMenu={false}
           onKeyDownCapture={onEditorKeyDown}
         >
-          <SuggestionMenuController triggerCharacter="/" getItems={getSlashItems} />
-          <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
+          <SuggestList suggest={suggest} trigger="/" getItems={getSlashItems} />
+          <SuggestList suggest={suggest} trigger="@" getItems={getMentionItems} />
           <SideMenuController sideMenu={sideMenu} floatingUIOptions={GRIP_AT_ONCE} />
         </BlockNoteView>
         {empty && !readOnly ? (
