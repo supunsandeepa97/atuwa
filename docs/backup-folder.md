@@ -12,7 +12,7 @@ You can use both at the same time.
 ## Which folder
 
 - **OneDrive, Dropbox or Google Drive for desktop:** pick a folder that the service keeps in sync. It uploads the copies for you. Google Drive for desktop usually appears as drive `G:`; pick a folder in **My Drive**.
-- **USB stick or external disk:** a copy is made whenever it is plugged in.
+- **USB stick or external disk:** leave it plugged in, or plug it in now and then. A missed copy is made within an hour, at the next start, or when you click **Back up now**.
 - **Network drive or NAS:** pick a folder you can write to.
 
 A second folder on the same disk does not protect you if that disk fails.

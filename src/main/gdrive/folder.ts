@@ -137,7 +137,10 @@ export function createFolderClient(root: string, signal: AbortSignal): DriveClie
       // on the disk, not only in Windows' memory, before it gets its real name
       const h = await open(part, 'r+');
       try {
-        await h.sync();
+        // some network and cloud drives cannot do this; a full or failing disk is a real problem
+        await h.sync().catch((err: NodeJS.ErrnoException) => {
+          if (['ENOSPC', 'EDQUOT', 'EIO'].includes(err.code ?? '')) throw err;
+        });
       } finally {
         await h.close();
       }
