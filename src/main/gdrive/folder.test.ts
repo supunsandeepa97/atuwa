@@ -126,6 +126,13 @@ test('folder: choose, passphrase, encrypted copy, then everything back on a new 
   assert.deepEqual(await b.gd.restore(list[0]!.id), { missingFiles: 0 });
   assert.deepEqual(b.titles(), ['SECRETTITLE']);
   assert.ok(readFileSync(join(b.dataDir, ...pic.relPath.split('/'))).equals(bytes));
+  // the safety copy of the new PC's empty notes does not become the newest copy; the next backup does
+  const before = copiesIn(stick).length;
+  await b.gd.autoUpload();
+  assert.equal(copiesIn(stick).length, before);
+  backupNow(b.ctx);
+  await b.gd.autoUpload();
+  assert.equal(copiesIn(stick).length, before + 1);
   b.ctx.db.close();
 });
 

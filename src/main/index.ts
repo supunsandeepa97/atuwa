@@ -501,6 +501,8 @@ function start(allowEmpty = false): void {
   // every window. Until a window has reloaded, its commands are refused (a save queued by the old
   // editor must not land in the restored database).
   const reloadAfterRestore = (): void => {
+    gdrive?.afterRestore();
+    folderBackup?.afterRestore();
     writers.clear();
     for (const info of wins.values()) {
       if (info.win.isDestroyed()) continue;

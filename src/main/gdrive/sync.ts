@@ -123,6 +123,11 @@ export interface GDrive {
   autoUpload(): Promise<void>;
   list(): Promise<GDriveCopy[]>;
   restore(fileId: string): Promise<{ missingFiles: number }>;
+  /**
+   * Notes were just restored on this PC, from anywhere. The safety copy made before it (on a new PC:
+   * of empty notes) must not go up as the newest copy; the next backup does.
+   */
+  afterRestore(): void;
   /** Resolves when no job is running (tests). */
   idle(): Promise<void>;
   /** Stops everything (the app is quitting). */
@@ -710,6 +715,7 @@ export function createGDrive(deps: GDriveDeps): GDrive {
             }
           }
           await deps.restoreFile(plain);
+          afterRestore();
           // the window reloads now, so a gap is reported where Settings shows problems
           if (missingFiles > 0) {
             store.writeState({ lastError: `Restored, but ${missingFiles} attached ${missingFiles === 1 ? 'file was' : 'files were'} not in ${words.place}.`, lastErrorAt: now().toISOString() });
@@ -725,6 +731,11 @@ export function createGDrive(deps: GDriveDeps): GDrive {
     }
   }
 
+  function afterRestore(): void {
+    const newest = deps.newestLocalBackup();
+    if (newest && linked()) store.writeState({ lastUploadName: newest.name });
+  }
+
   async function idle(): Promise<void> {
     while (current !== null) await current.catch(() => undefined);
   }
@@ -736,5 +747,5 @@ export function createGDrive(deps: GDriveDeps): GDrive {
     laterTimer = null;
   }
 
-  return { status, configure, connect, cancelConnect, useFolder, setPassphrase, unlock, disconnect, backupNow, autoUpload, list, restore, idle, shutdown };
+  return { status, configure, connect, cancelConnect, useFolder, setPassphrase, unlock, disconnect, backupNow, autoUpload, list, restore, afterRestore, idle, shutdown };
 }

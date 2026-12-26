@@ -203,11 +203,12 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
   const editable = !readOnly && !READ_ONLY.has(prop.type);
 
   // Focus comes back to the cell in the same step the editor goes away: keys typed right after
-  // Enter must not fall between the two. `move` goes on to a neighbour (Tab); `typed` is what was
-  // typed while the value was still being saved, and opens the cell it was meant for.
-  const comingBack = useRef<{ move?: 'down' | 'right' | 'left'; typed: string } | null>(null);
-  const backToCell = (move?: 'down' | 'right' | 'left', typed = ''): void => {
-    comingBack.current = { move, typed };
+  // Enter must not fall between the two. `move` goes on to a neighbour (Tab); `late` is what was
+  // pressed while the value was still being saved: arrows and Tab first, then the letters, which
+  // open the cell they were meant for.
+  const comingBack = useRef<{ move?: 'down' | 'right' | 'left'; late: Late } | null>(null);
+  const backToCell = (move?: 'down' | 'right' | 'left', late: Late = { moves: [], typed: '' }): void => {
+    comingBack.current = { move, late };
     setEditing(null);
   };
   useLayoutEffect(() => {
@@ -219,7 +220,8 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
     if (active !== null && active !== document.body && !ref.current?.contains(active)) return;
     ref.current?.focus();
     if (back.move) onMove?.(back.move);
-    if (back.typed !== '') document.activeElement?.dispatchEvent(new CustomEvent(SEED_EVENT, { detail: back.typed }));
+    for (const m of back.late.moves) document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { ...m, bubbles: true, cancelable: true }));
+    if (back.late.typed !== '') document.activeElement?.dispatchEvent(new CustomEvent(SEED_EVENT, { detail: back.late.typed }));
   }, [editing]);
 
   // Letters typed into the cell before this one while it was still saving (Tab, then typing).
@@ -373,12 +375,12 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
             setError(null);
             backToCell();
           }}
-          onCommit={async (text, then, typedSince) => {
+          onCommit={async (text, then, lateKeys) => {
             // opened and left as it was: nothing to save (the row's edited time stays, and a newer
             // value from another window is not overwritten)
             if (text === initialText(prop, value)) {
               setError(null);
-              backToCell(then, typedSince());
+              backToCell(then, lateKeys());
               return true;
             }
             let next: unknown = text;
@@ -391,7 +393,7 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
             } else if (prop.type !== 'title' && text.trim() === '') next = null;
             const ok = await save(next);
             if (!ok) return false;
-            backToCell(then, typedSince());
+            backToCell(then, lateKeys());
             return true;
           }}
         />
@@ -435,6 +437,13 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
   );
 }
 
+/** Keys pressed while a cell was still saving. */
+interface Late {
+  moves: { key: string; shiftKey: boolean }[];
+  typed: string;
+}
+const MOVES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
+
 /** A text box over the cell. Enter saves and stays; Tab saves and moves on; Escape drops the change. */
 function TextEditor({
   prop,
@@ -446,11 +455,11 @@ function TextEditor({
   prop: Property;
   initial: string;
   seeded: boolean;
-  /** `typedSince` hands over (once) the letters typed after the commit began. */
-  onCommit: (text: string, then: 'down' | 'right' | 'left' | undefined, typedSince: () => string) => Promise<boolean>;
+  /** `lateKeys` hands over (once) the keys pressed after the commit began. */
+  onCommit: (text: string, then: 'down' | 'right' | 'left' | undefined, lateKeys: () => Late) => Promise<boolean>;
   onCancel: () => void;
 }) {
-  const late = useRef('');
+  const late = useRef<Late>({ moves: [], typed: '' });
   const ref = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(initial);
   const done = useRef(false);
@@ -473,16 +482,17 @@ function TextEditor({
   // leaving the page or closing the window with the box still open keeps what is in it
   useCommitBeforeLeave(() => commit());
   const store = async (then?: 'down' | 'right' | 'left'): Promise<boolean> => {
-    late.current = '';
+    late.current = { moves: [], typed: '' };
     const ok = await onCommit(text, then, () => {
-      const typed = late.current;
-      late.current = '';
-      return typed;
+      const keys = late.current;
+      late.current = { moves: [], typed: '' };
+      return keys;
     });
     if (!ok) {
       done.current = false;
-      if (late.current !== '') setText((x) => x + late.current);
-      late.current = '';
+      const { typed } = late.current;
+      if (typed !== '') setText((x) => x + typed);
+      late.current = { moves: [], typed: '' };
       running.current = null;
       ref.current?.focus();
     }
@@ -503,7 +513,11 @@ function TextEditor({
         if (done.current && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
           // still saving: this box is about to close, so the letter waits for what opens next
           e.preventDefault();
-          late.current += e.key;
+          late.current.typed += e.key;
+        } else if (done.current && MOVES.has(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          e.preventDefault();
+          // after a letter it would move inside the next box, not between cells
+          if (late.current.typed === '') late.current.moves.push({ key: e.key, shiftKey: e.shiftKey });
         } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
           e.preventDefault();
           void commit();

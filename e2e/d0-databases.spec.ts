@@ -142,9 +142,9 @@ test('D0: full-page database, every D0 type, sort, filter, second view, restart,
   await cell(page, diesel, notes).click();
   await page.keyboard.type('pump 4');
   await page.keyboard.press('Enter');
-  await expect.poll(() => value(dataDir, diesel, notes)).toEqual([{ type: 'text', text: 'pump 4' }]);
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft'); // at once: an arrow pressed while the cell saves is not lost
   await expect(cell(page, diesel, paid)).toBeFocused();
+  await expect.poll(() => value(dataDir, diesel, notes)).toEqual([{ type: 'text', text: 'pump 4' }]);
 
   // --- two more rows ---
   await newRow(page, view, 'Lunch');

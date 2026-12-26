@@ -40,7 +40,12 @@ export const test = base.extend<{ evidence: void }>({
       let n = 0;
       if (said.length > 0) console.log(`errors in the window:\n${said.slice(0, 20).join('\n').slice(0, 4000)}`);
       for (const app of started) {
-        const child = app.process();
+        let child: ReturnType<ElectronApplication['process']>;
+        try {
+          child = app.process();
+        } catch {
+          continue; // closed by the test already
+        }
         if (child.exitCode !== null) continue;
         const soon = <T>(job: Promise<T>): Promise<T | null> => Promise.race([job.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 5000))]);
         for (const page of app.windows()) {
