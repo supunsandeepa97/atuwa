@@ -61,6 +61,10 @@ mkdirSync(dataDir, { recursive: true });
 app.setPath('userData', dataDir);
 app.setPath('sessionData', join(dataDir, 'session')); // Chromium's own files, kept apart from notes.db
 
+// Linux: Chromium looks for GNOME Keyring only on the desktops it knows by name, so MATE and others would
+// go without. Any desktop but KDE's gets it; without a keyring nothing changes (see sealsSafely).
+if (process.platform === 'linux' && !/KDE|LXQt/i.test(process.env.XDG_CURRENT_DESKTOP ?? '')) app.commandLine.appendSwitch('password-store', 'gnome-libsecret');
+
 // Stored pictures reach the window through our own address (notesfile://file/<id>), never a
 // raw file:// path. Must be registered before the app is ready.
 // `stream` lets the built-in video and audio players read the file in parts (range requests).
