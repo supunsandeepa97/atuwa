@@ -63,18 +63,18 @@ export const test = base.extend<{ evidence: void }>({
  * Starts the app process on a data folder, without waiting for a window. `extraEnv` adds test-only
  * switches (NOTESAPP_GDRIVE_TEST_SERVER: the fake Google of e2e\gdrive.spec.ts).
  */
-export async function start(dataDir: string, extraEnv: Record<string, string> = {}): Promise<ElectronApplication> {
+export async function start(dataDir: string, extraEnv: Record<string, string> = {}, switches: string[] = []): Promise<ElectronApplication> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE' && k !== 'NOTESAPP_GDRIVE_TEST_SERVER') env[k] = v;
   Object.assign(env, extraEnv);
   env.NOTESAPP_DATA_DIR = dataDir;
-  const app = await electron.launch({ args: [APP_DIR], cwd: APP_DIR, env });
+  const app = await electron.launch({ args: [...switches, APP_DIR], cwd: APP_DIR, env });
   started.add(app);
   return app;
 }
 
-export async function launch(dataDir: string = freshDataDir(), extraEnv: Record<string, string> = {}): Promise<Running> {
-  const app = await start(dataDir, extraEnv);
+export async function launch(dataDir: string = freshDataDir(), extraEnv: Record<string, string> = {}, switches: string[] = []): Promise<Running> {
+  const app = await start(dataDir, extraEnv, switches);
   const page = await app.firstWindow();
   const problems: string[] = [];
   const outside: string[] = [];

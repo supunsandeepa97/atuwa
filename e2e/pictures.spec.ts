@@ -49,3 +49,34 @@ test('pictures for the README', async () => {
   await page.screenshot({ path: 'docs/images/page-light.png' });
   await closeApp(run);
 });
+
+test('a tour in pictures, to look at by eye: light, dark and a 150 % screen', async () => {
+  test.skip(process.env.PICTURES !== '1', 'only made on request');
+  test.setTimeout(240_000);
+  for (const [look, scale] of [['light', '1'], ['dark', '1'], ['light', '1.5'], ['dark', '1.5']] as const) {
+    const run = await launch(freshDataDir(), {}, [`--force-device-scale-factor=${scale}`]); const { page } = run;
+    const shot = async (name: string): Promise<void> => { await page.waitForTimeout(400); await page.screenshot({ path: `e2e/.results/tour/${look}-${scale}-${name}.png` }); };
+    await shot('0-start');
+    await page.keyboard.press('Control+,'); await page.locator(`[data-value="${look}"]`).click(); await shot('1-settings'); await page.keyboard.press('Escape');
+    await newPage(page, 'Everything on one page');
+    await page.keyboard.type('Bold words'); await page.keyboard.press('Shift+Home'); await page.keyboard.press('Control+b'); await shot('2-toolbar'); await page.keyboard.press('End'); await page.keyboard.press('Enter');
+    await page.keyboard.type('# First'); await page.keyboard.press('Enter');
+    await page.keyboard.type('[] a task'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+    await page.keyboard.type('## Second'); await page.keyboard.press('Enter');
+    await slash(page, 'callout', 'Callout'); await page.keyboard.type('Mind the step'); await page.keyboard.press('Enter');
+    await slash(page, 'code', 'Code'); await page.keyboard.type('const a = 1;'); await page.keyboard.press('Control+Enter');
+    await page.keyboard.type('/'); await shot('3-slash'); await page.keyboard.press('Escape'); await page.keyboard.press('Backspace');
+    await shot('4-page');
+    await page.locator('.bn-editor [data-content-type="checkListItem"]').hover(); await page.locator('.bn-side-menu [draggable="true"]').click(); await shot('5-block-menu'); await page.keyboard.press('Escape');
+    await page.getByTestId('page-menu-button').click(); await shot('6-page-menu'); await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+p'); await page.keyboard.type('page'); await shot('7-search'); await page.keyboard.press('Escape');
+    await page.getByTestId('page-title').hover(); await page.getByTestId('add-icon').click(); await shot('8-emoji'); await page.keyboard.press('Escape');
+    await newPage(page, 'Table of things'); await page.getByTestId('starter-database').click();
+    const v = page.getByTestId('database-view'); await expect(v).toBeVisible();
+    await v.getByTestId('new-row-button').click(); await expect(v.getByTestId('cell-input')).toBeFocused(); await page.keyboard.type('Row'); await page.keyboard.press('Enter'); await shot('9-database');
+    await v.locator('[data-testid="db-column"]').nth(1).click(); await shot('a-property-menu'); await page.keyboard.press('Escape');
+    await page.getByTestId('open-trash').click(); await shot('b-trash'); await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+\\'); await shot('c-no-sidebar');
+    await closeApp(run);
+  }
+});
