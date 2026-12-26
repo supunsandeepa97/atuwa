@@ -74,7 +74,8 @@ export function filePath(ctx: Ctx, fileId: string): string {
   const file = getFile(ctx, fileId);
   const root = resolve(dataDir);
   const abs = resolve(root, file.relPath);
-  if (!abs.startsWith(root + sep)) fail('invalid', 'That file path leads outside the data folder.', { fileId });
+  // Our own paths hold neither: they are Windows' way out of the folder, and notes move between systems.
+  if (/[\\:]/.test(file.relPath) || !abs.startsWith(root + sep)) fail('invalid', 'That file path leads outside the data folder.', { fileId });
   return abs;
 }
 

@@ -64,6 +64,22 @@ export const test = base.extend<{ evidence: void }>({
   ],
 });
 
+/** The first picture of a window on a virtual Linux screen can come before the window is drawn: ask again. */
+function patientPictures(page: Page): void {
+  const take = page.screenshot.bind(page);
+  page.screenshot = async (options) => {
+    for (let i = 0; i < 5; i += 1) {
+      try {
+        return await take(options);
+      } catch (err) {
+        if (!String(err).includes('Unable to capture screenshot')) throw err;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+    return take(options);
+  };
+}
+
 /**
  * The specs name the keys of Windows and Linux. On a Mac the same thing is done with other keys:
  * Command for Ctrl, Command with an arrow for Home and End in a text, and a bracket for back and forward.
@@ -98,6 +114,10 @@ export async function start(dataDir: string, extraEnv: Record<string, string> = 
   env.NOTESAPP_DATA_DIR = dataDir;
   const app = await electron.launch({ args: [...switches, APP_DIR], cwd: APP_DIR, env });
   started.add(app);
+  if (process.platform === 'linux') {
+    app.windows().forEach(patientPictures);
+    app.on('window', patientPictures);
+  }
   if (process.platform === 'darwin') {
     app.windows().forEach(macKeys);
     app.on('window', macKeys);

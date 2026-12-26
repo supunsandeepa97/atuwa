@@ -55,7 +55,7 @@ Atuwa asks Google for one permission only: `drive.appdata`, "its own configurati
 3. Click **Create**. A window shows the **Client ID** (it ends in `.apps.googleusercontent.com`) and the **Client secret**.
 4. Copy both now. You can also click **Download JSON** and keep that file somewhere private.
 
-Google says a desktop app's client secret cannot really be kept secret. Still, treat it like a password: don't post it or email it. Atuwa stores it sealed by Windows, not in plain text.
+Google says a desktop app's client secret cannot really be kept secret. Still, treat it like a password: don't post it or email it. Atuwa stores it sealed by your system, not in plain text.
 
 ### 8. Avoid reconnecting every week (recommended)
 

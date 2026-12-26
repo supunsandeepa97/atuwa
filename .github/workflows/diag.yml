@@ -1,0 +1,32 @@
+name: Diag
+on: { push: { branches: [mac-linux] } }
+permissions: { contents: read }
+jobs:
+  keyring:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts && npx install-electron
+      - run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq xvfb gnome-keyring libsecret-1-0 libsecret-tools dbus-x11 >/dev/null
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          mkdir /tmp/d; echo '{"main":"m.js"}' > /tmp/d/package.json
+          cat > /tmp/d/m.js <<'J'
+          const {app,safeStorage:s}=require('electron');
+          app.whenReady().then(async()=>{const o={avail:s.isEncryptionAvailable(),be:s.getSelectedStorageBackend()};
+          try{o.pre=s.encryptString('hello').subarray(0,3).toString()}catch(e){o.err=String(e)}
+          try{o.async=await Promise.race([s.isAsyncEncryptionAvailable(),new Promise(r=>setTimeout(()=>r('timeout'),5000))])}catch(e){o.aerr=String(e)}
+          o.be2=s.getSelectedStorageBackend();console.log('RESULT',process.argv.slice(2).join(' '),process.env.XDG_CURRENT_DESKTOP,JSON.stringify(o));app.exit(0)});
+          J
+          cat > /tmp/d/run.sh <<'J'
+          echo test | gnome-keyring-daemon --unlock --components=secrets; echo "daemon $?"
+          sleep 1
+          echo v | secret-tool store --label=x a b && secret-tool lookup a b
+          for x in GNOME ubuntu:GNOME KDE none; do XDG_CURRENT_DESKTOP=$x timeout 40 npx electron /tmp/d 2>&1 | tail -4; done
+          XDG_CURRENT_DESKTOP=GNOME timeout 40 npx electron /tmp/d --password-store=gnome-libsecret 2>&1 | tail -3
+          timeout 40 npx electron --password-store=gnome-libsecret /tmp/d 2>&1 | tail -3
+          J
+          xvfb-run -a dbus-run-session -- bash /tmp/d/run.sh

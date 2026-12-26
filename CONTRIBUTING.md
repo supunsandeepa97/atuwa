@@ -4,7 +4,7 @@ Bug reports and pull requests are welcome. For a large change, open an issue fir
 
 ## Set up
 
-```powershell
+```sh
 npm ci
 npx install-electron
 npm run dev

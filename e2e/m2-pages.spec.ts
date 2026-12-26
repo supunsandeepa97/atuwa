@@ -178,6 +178,7 @@ test('sidebar: drag a page to nest it and to reorder it', async () => {
   // Three onto One: nested
   await drag(c, a, 'middle');
   await expect.poll(() => byTitle(dataDir, 'Three').parent_id).toBe(a);
+  await expect(row(page, c)).toHaveAttribute('aria-level', '2'); // drawn there too: the next drag aims at what is on screen
   // Two above One: reordered at the top level
   await drag(b, a, 'top');
   await expect.poll(() => pages(dataDir).filter((p) => p.parent_id === null).map((p) => p.title)).toEqual(['Two', 'One']);

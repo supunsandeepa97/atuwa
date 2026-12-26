@@ -111,7 +111,12 @@ export function Sidebar() {
   const loadChildren = useCallback(async (parentId: string) => {
     try {
       const list = await call('page.children', { parentId });
-      setChildMap((prev) => ({ ...prev, [parentId]: list }));
+      // A page is in one place only. The rest of the tree is read again a moment later; until then a
+      // page that just moved here must not show at its old place as well.
+      const here = new Set(list.map((p) => p.id));
+      const others = (pages: PageSummary[]): PageSummary[] => (pages.some((p) => here.has(p.id)) ? pages.filter((p) => !here.has(p.id)) : pages);
+      setRoots((prev) => prev && others(prev));
+      setChildMap((prev) => ({ ...Object.fromEntries(Object.entries(prev).map(([id, pages]) => [id, others(pages)])), [parentId]: list }));
       setLoadError(null);
     } catch (err) {
       setLoadError(messageOf(err));

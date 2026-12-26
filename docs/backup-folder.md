@@ -1,6 +1,6 @@
 # Backups outside your PC
 
-Atuwa makes a backup on your PC every day. That does not help if the PC is lost or its disk fails, so keep a second copy somewhere else. **Settings** (Ctrl+,), **Backups** has two ways to do it.
+Atuwa makes a backup on your PC every day. That does not help if the PC is lost or its disk fails, so keep a second copy somewhere else. **Settings** (Ctrl+, or Command+,), **Backups** has two ways to do it.
 
 | Way | Setup | Good for |
 | --- | --- | --- |
@@ -11,7 +11,7 @@ You can use both at the same time.
 
 ## Which folder
 
-- **OneDrive, Dropbox or Google Drive for desktop:** pick a folder that the service keeps in sync. It uploads the copies for you. Google Drive for desktop usually appears as drive `G:`; pick a folder in **My Drive**.
+- **OneDrive, Dropbox or Google Drive for desktop:** pick a folder that the service keeps in sync. It uploads the copies for you. On Windows, Google Drive for desktop usually appears as drive `G:`; pick a folder in **My Drive**.
 - **USB stick or external disk:** leave it plugged in, or plug it in now and then. A missed copy is made within an hour, at the next start, or when you click **Back up now**.
 - **Network drive or NAS:** pick a folder you can write to.
 
@@ -47,7 +47,9 @@ Atuwa makes a safety copy of what is on that PC first.
 | --- | --- |
 | The backup folder cannot be reached | Plug the stick in or connect to the network. If its drive letter changed, click **Change folder…** and pick it again. |
 | The backup folder is full | Make room there. |
-| Windows does not let Atuwa write in the backup folder | Pick a folder you can save files in. If Windows' "Controlled folder access" is on, allow Atuwa there. |
+| Windows, macOS or Linux does not let Atuwa write in the backup folder | Pick a folder you can save files in. If Windows' "Controlled folder access" is on, allow Atuwa there. On a Mac, look in **System Settings**, **Privacy & Security**, **Files and Folders**. |
 | That passphrase does not open the backups in this folder | Type the passphrase you set the first time. Capitals matter. |
+
+The same copies open on Windows, Mac and Linux.
 
 This is a backup, not sync. Two PCs can use the same folder safely, but restoring a copy replaces the notes on that PC and does not mix them.

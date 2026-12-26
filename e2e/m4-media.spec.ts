@@ -226,7 +226,8 @@ test('picture, file, PDF and sound blocks: slash menu, paste and drop, tools, re
     a.muted = true;
     try {
       await a.play();
-      await new Promise((r) => setTimeout(r, 300));
+      // opening the sound device can take a moment
+      for (let i = 0; i < 50 && a.currentTime === 0; i += 1) await new Promise((r) => setTimeout(r, 100));
       const t = a.currentTime;
       a.pause();
       return t;

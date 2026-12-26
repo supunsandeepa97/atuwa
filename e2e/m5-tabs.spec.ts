@@ -169,6 +169,10 @@ test('several windows: the second window shows a page read-only and follows the 
   await expect(page.getByTestId('app')).toHaveAttribute('data-ready', 'true');
   expect(await run.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
   await run.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setBounds({ x: 120, y: 90, width: 1000, height: 700 }));
+  // a small screen (or a Mac's menu bar) may allow less than was asked: what the window got is what is kept
+  await page.waitForTimeout(300);
+  const got = await run.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getNormalBounds());
+  if (process.platform === 'win32') expect(got).toEqual({ x: 120, y: 90, width: 1000, height: 700 });
   // the sidebar width is per window and is kept too
   await page.getByTestId('sidebar-resize').focus();
   await page.keyboard.press('ArrowRight');
@@ -178,7 +182,7 @@ test('several windows: the second window shows a page read-only and follows the 
   await closeApp(run);
   const rows = readDb<{ bounds: string; sidebar_width: number }>(dataDir, 'select bounds, sidebar_width from windows');
   expect(rows.length).toBe(1);
-  expect(JSON.parse(rows[0]!.bounds)).toMatchObject({ x: 120, y: 90, width: 1000, height: 700 });
+  expect(JSON.parse(rows[0]!.bounds)).toMatchObject(got);
   expect(rows[0]!.sidebar_width).toBe(width);
 
   run = await launch(dataDir);

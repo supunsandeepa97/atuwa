@@ -23,7 +23,7 @@ import { blockNoteDictionary } from '../strings/editor.ts';
 import { attempt, clearJump, forgetCreatedPage, getAppState, onBeforeLeavePage, openCreatedPage, openMoveTo, openPage, peekCreatedPage, rememberTitle, mayLeavePage, saveOpenPage, setPageNotice, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
 import { copyPageLink, deleteForever, duplicatePage, pageLink, pageOfLink, restoreFromTrash, toggleFavourite, trashPage } from '../lib/pageActions.ts';
 import { paint } from '../lib/textFind.ts';
-import { mainKey } from '../lib/platform.ts';
+import { isMac, mainKey } from '../lib/platform.ts';
 import { isBareAddress, listAsMarkdown, pasteKind, splitLines } from '../lib/plainPaste.ts';
 import { Backlinks } from './Backlinks.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
@@ -822,6 +822,17 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
 
   /** F6 leaves the editor for the sidebar; Shift+F6 goes back to the title. */
   const onEditorKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    // On a Mac, Command and an arrow go to the end or start of the line. With the caret there already,
+    // the editor would select a picture next to it, and what is typed next would be lost.
+    if (isMac && e.metaKey && !e.shiftKey && !e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      const view = editor._tiptapEditor.view;
+      const { empty, $from } = view.state.selection;
+      if (document.activeElement === view.dom && empty && $from.parent.isTextblock && view.endOfTextblock(e.key === 'ArrowRight' ? 'forward' : 'backward')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
     if (e.key !== 'F6') return;
     e.preventDefault();
     e.stopPropagation();

@@ -344,7 +344,8 @@ test('killed in the middle of non-stop typing: at most the last 2 seconds are mi
   const proc = run.app.process();
   const died = new Promise<number>((resolve) => proc.once('exit', () => resolve(Date.now())));
   const lastKeyBeforeKill = typedAt.length;
-  spawn('taskkill', ['/F', '/T', '/PID', String(proc.pid)], { stdio: 'ignore' });
+  if (process.platform === 'win32') spawn('taskkill', ['/F', '/T', '/PID', String(proc.pid)], { stdio: 'ignore' });
+  else proc.kill('SIGKILL');
   const killedAt = await died;
   stop = true;
   await typing;

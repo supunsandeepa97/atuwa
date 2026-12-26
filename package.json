@@ -1,7 +1,7 @@
 {
   "name": "atuwa",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Atuwa: a free, open-source notes app that keeps your pages and databases on your own computer.",
   "license": "GPL-3.0-or-later",
