@@ -7,6 +7,7 @@ import { openDatabase } from './db.ts';
 import type { Ctx } from './context.ts';
 import { isDataError } from './errors.ts';
 import { filePath, getFile, importFile, sweepUnusedFiles } from './files.ts';
+import { createCommands } from './commands.ts';
 
 const BASE = path.join(os.tmpdir(), 'notesapp-tests');
 
@@ -120,4 +121,22 @@ test('sweep: custom days, and a sweep with no files folder does not crash', () =
   assert.deepEqual(sweepUnusedFiles(ctx, 2), { moved: 1, deleted: 0 });
   clock.t += 3 * 86_400_000;
   assert.deepEqual(sweepUnusedFiles(ctx, 2), { moved: 0, deleted: 1 });
+});
+
+test('sweep: a file in a database cell is in use, also while its property is in the bin', () => {
+  const { ctx, clock } = setup();
+  const cmd = createCommands(ctx);
+  const { bundle } = cmd['database.create']({ parentId: null, inline: false, title: 'Papers' });
+  const ds = bundle.dataSources[0]!.id;
+  const prop = cmd['property.create']({ dataSourceId: ds, type: 'files', name: 'Paper' }).property;
+  const f = importFile(ctx, { bytes: bytes('paper'), name: 'paper.pdf', mime: 'application/pdf' });
+  const row = cmd['row.create']({ dataSourceId: ds, title: 'One' }).row;
+  cmd['row.setValue']({ pageId: row.id, propertyId: prop.id, value: [{ fileId: f.id, name: 'paper.pdf' }] });
+  assert.ok(JSON.stringify(cmd['row.get']({ pageId: row.id }).row.values[prop.id]).includes(f.id));
+  cmd['property.delete']({ propertyId: prop.id });
+  clock.t += 3 * 86_400_000;
+  assert.deepEqual(sweepUnusedFiles(ctx), { moved: 0, deleted: 0 });
+  assert.ok(fs.existsSync(filePath(ctx, f.id)));
+  cmd['property.deleteForever']({ propertyId: prop.id });
+  assert.deepEqual(sweepUnusedFiles(ctx), { moved: 1, deleted: 0 });
 });

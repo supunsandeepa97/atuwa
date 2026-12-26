@@ -47,7 +47,10 @@ export function EmojiPicker({ anchor, onPick, onRemove, onClose }: EmojiPickerPr
   }, [text]);
 
   useEffect(() => setActive(0), [text]);
-  useEffect(() => document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: 'nearest' }), [id, active, list]);
+  // in braces: scrollIntoView gives a promise back, and React would take that for a clean-up function
+  useEffect(() => {
+    void document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: 'nearest' });
+  }, [id, active, list]);
   useEffect(() => {
     const onDown = (ev: MouseEvent): void => {
       if (ref.current && !ref.current.contains(ev.target as Node) && !anchor.contains(ev.target as Node)) onClose();

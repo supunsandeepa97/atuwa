@@ -11,8 +11,6 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -44,6 +42,16 @@ jobs:
           Start-Sleep 15
           if ($app.HasExited) { throw "The app closed by itself ($($app.ExitCode))" }
           if (-not (Test-Path "$env:APPDATA/Atuwa/notes.db")) { throw 'No notes file in APPDATA/Atuwa' }
+          # installing again over the running app: it is asked to close, saves and exits by itself
+          $again = Start-Process $setup -ArgumentList '/S' -PassThru
+          if (-not $again.WaitForExit(120000)) { throw 'Installing over the running app hangs' }
+          if ($again.ExitCode -ne 0) { throw "Installing over the running app failed ($($again.ExitCode))" }
+          if (-not $app.WaitForExit(1000)) { throw 'The old app still runs after the update' }
+          "The running app ended with code $($app.ExitCode)"
+          if ($app.ExitCode -ne 0) { throw 'The running app was killed, not closed' }
+          $app = Start-Process $exe.FullName -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw 'The updated app does not start' }
           $app.CloseMainWindow() | Out-Null
           if (-not $app.WaitForExit(15000)) { throw 'The app did not close' }
           $un = Get-ChildItem $exe.DirectoryName -Filter 'Uninstall*.exe' | Select-Object -First 1
@@ -52,9 +60,18 @@ jobs:
           if (-not (Test-Path "$env:APPDATA/Atuwa/notes.db")) { throw 'Uninstalling removed the notes' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: installer, path: dist/Atuwa-Setup-*.exe, retention-days: 7 }
+  # only this job may write, and it runs no code from the packages
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: installer, path: dist }
       - name: Checksum and draft release
-        if: github.ref_type == 'tag'
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -660,7 +660,7 @@ function OptionPicker({
             key={r.kind === 'option' ? r.option.id : '__create'}
             role="option"
             id={`${listId}-${i}`}
-            ref={i === activeIndex ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+            ref={i === activeIndex ? (el) => void el?.scrollIntoView({ block: 'nearest' }) : undefined}
             aria-selected={r.kind === 'option' && picked.includes(r.option.id)}
             data-testid={r.kind === 'option' ? 'option-row' : 'option-create'}
             className={`flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 ${i === activeIndex ? 'bg-surface-hover' : ''}`}

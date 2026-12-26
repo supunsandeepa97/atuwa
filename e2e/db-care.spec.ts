@@ -9,6 +9,7 @@ const cell = (page: Page, rowId: string, propertyId: string): Locator => page.lo
 async function start(dataDir: string) {
   const run = await launch(dataDir);
   const { page } = run;
+  await newPage(page, 'Before'); // something to go back to
   await newPage(page, 'Log');
   await page.getByTestId('starter-database').click();
   const view = page.getByTestId('database-view');
@@ -96,9 +97,11 @@ test('a type change that empties cells asks first; a deleted property and a hidd
   await expect(cell(page, id, note)).toHaveText('call Monday');
   // hide, then show
   const box = page.locator(`[data-testid="property-visible"][data-prop-id="${note}"]`);
-  await box.uncheck();
+  await box.click();
+  await expect(box).not.toBeChecked();
   await expect(column).toHaveCount(0);
-  await box.check();
+  await box.click();
+  await expect(box).toBeChecked();
   await expect(column).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('properties-panel')).toHaveCount(0);

@@ -954,7 +954,15 @@ function createWindow(opts: { windowId: string; startPageId: string | null; rest
 
   if (opts.bounds?.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
-  void win.loadURL(rendererUrl());
+  // The page of the app itself could not be loaded (a damaged install): the window would stay hidden
+  // for ever while Atuwa runs. Say so and close it.
+  win.loadURL(rendererUrl()).catch((err: unknown) => {
+    if ((err as { code?: string }).code === 'ERR_ABORTED') return; // loaded again meanwhile
+    if (win.isDestroyed()) return;
+    console.error('[notesapp] the window did not load', err);
+    dialog.showErrorBox('Atuwa could not open its window', 'Your notes are safe. Install Atuwa again to repair it.');
+    closer.force(win);
+  });
   return info;
 }
 

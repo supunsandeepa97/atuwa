@@ -587,3 +587,45 @@ test('reconnecting the same Drive with the key still here needs no passphrase', 
     await fake.close();
   }
 });
+
+test('two PCs on one Drive: each prunes only its own copies', async () => {
+  const fake = await startFakeDrive();
+  try {
+    const a = await ready(fake);
+    await a.gd.backupNow();
+    const mine = new Set(ofKind(fake, 'db').map((o) => o.name));
+    const b = await connected(fake);
+    await b.gd.unlock(PASS);
+    await b.gd.idle();
+    for (let i = 0; i < KEEP + 3; i += 1) await b.gd.backupNow();
+    const left = ofKind(fake, 'db');
+    const byDevice = new Map<string, number>();
+    for (const o of left) byDevice.set(String(o.appProperties.device), (byDevice.get(String(o.appProperties.device)) ?? 0) + 1);
+    assert.deepEqual([...byDevice.values()].sort((x, y) => x - y), [mine.size, KEEP]);
+    for (const name of mine) assert.ok(left.some((o) => o.name === name), `${name} of the first PC is still there`);
+    a.ctx.db.close();
+    b.ctx.db.close();
+  } finally {
+    await fake.close();
+  }
+});
+
+test('unlocking on a new PC sends nothing up: its empty notes do not become the newest copy', async () => {
+  const fake = await startFakeDrive();
+  try {
+    const a = await ready(fake);
+    createPage(a.ctx, { parentId: null, title: 'From the old PC' });
+    await a.gd.backupNow();
+    const before = ofKind(fake, 'db').length;
+    const b = await connected(fake);
+    await b.gd.unlock(PASS);
+    await b.gd.idle();
+    assert.equal(ofKind(fake, 'db').length, before);
+    await b.gd.restore((await b.gd.list())[0]!.id);
+    assert.deepEqual(b.titles(), ['From the old PC'], 'the first copy in the list is the old PC\'s');
+    a.ctx.db.close();
+    b.ctx.db.close();
+  } finally {
+    await fake.close();
+  }
+});

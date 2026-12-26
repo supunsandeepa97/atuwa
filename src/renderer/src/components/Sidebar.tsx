@@ -724,6 +724,11 @@ function TreeRow({ row, active, isOpen, tabStop, renaming, dragging, drop, onFoc
         if (e.ctrlKey) void openInNewTab(page.id);
         else void openPage(page.id);
       }}
+      onContextMenu={(e) => {
+        if (renaming) return; // the box has Windows' own menu (paste)
+        e.preventDefault();
+        onMenu(e.currentTarget);
+      }}
       onAuxClick={(e) => {
         if (e.button === 1 && !renaming) {
           e.preventDefault();

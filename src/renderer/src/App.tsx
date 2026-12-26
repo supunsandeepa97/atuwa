@@ -1,5 +1,6 @@
 // The app window: the tab strip at the top (Windows draws its three buttons over the right end),
 // the sidebar, the page of the active tab, and the search, trash, move-to and settings windows.
+import { Crash } from './components/Crash.tsx';
 import { ConfirmDialog } from './components/ConfirmDialog.tsx';
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
@@ -156,7 +157,9 @@ export function App() {
               <NoPageOpen />
             </>
           ) : (
-            <PageView key={pageId} pageId={pageId} />
+            <Crash key={pageId}>
+              <PageView pageId={pageId} />
+            </Crash>
           )}
         </main>
       </div>

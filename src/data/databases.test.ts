@@ -509,3 +509,73 @@ test('typeChangeLoss counts what would be emptied, and a restored property has i
   assert.notEqual(cmd['property.restore']({ propertyId: note.id }).property.name, 'Note', 'the name was taken meanwhile');
   assert.ok(cmd['row.get']({ pageId: rows[0]! }).row.values[note.id]);
 });
+
+test('a filter on an option that was deleted shows every row and gives new rows nothing', () => {
+  const { cmd } = setup();
+  const { bundle } = cmd['database.create']({ parentId: null, inline: false, title: 'Jobs' });
+  const ds = bundle.dataSources[0]!.id;
+  const viewId = bundle.views[0]!.id;
+  const kind = cmd['property.create']({ dataSourceId: ds, type: 'select', name: 'Kind', config: { options: [{ name: 'A' }, { name: 'B' }] } }).property;
+  const [a, b] = (kind.config as { options: { id: string }[] }).options.map((o) => o.id) as [string, string];
+  cmd['row.create']({ dataSourceId: ds, title: 'one', values: { [kind.id]: a } });
+  cmd['row.create']({ dataSourceId: ds, title: 'two', values: { [kind.id]: b } });
+  cmd['view.update']({ viewId, config: { filter: { kind: 'group', id: 'root', op: 'and', items: [{ kind: 'rule', id: 'r1', propertyId: kind.id, condition: 'equals', value: [a] }] } } });
+  assert.equal(cmd['view.query']({ viewId }).total, 1);
+  cmd['property.deleteOption']({ propertyId: kind.id, optionId: a });
+  assert.equal(cmd['view.query']({ viewId }).total, 2);
+  const row = cmd['row.create']({ dataSourceId: ds, title: 'three', viewId }).row;
+  assert.equal(row.values[kind.id], undefined);
+  assert.equal(cmd['view.query']({ viewId }).total, 3);
+});
+
+test('a property in the bin keeps its place in the view: width, sort and filter are back when it is', () => {
+  const { cmd } = setup();
+  const { bundle } = cmd['database.create']({ parentId: null, inline: false, title: 'Costs' });
+  const ds = bundle.dataSources[0]!.id;
+  const viewId = bundle.views[0]!.id;
+  const amount = cmd['property.create']({ dataSourceId: ds, type: 'number', name: 'Amount' }).property;
+  for (const n of [1, 3, 2]) cmd['row.create']({ dataSourceId: ds, title: `t${n}`, values: { [amount.id]: n } });
+  const config = () => cmd['database.get']({ databaseId: bundle.database.id }).views[0]!.config;
+  const columns = config().columns.map((c) => (c.propertyId === amount.id ? { ...c, width: 333 } : c));
+  cmd['view.update']({
+    viewId,
+    config: {
+      columns,
+      sorts: [{ propertyId: amount.id, direction: 'descending' }],
+      filter: { kind: 'group', id: 'root', op: 'and', items: [{ kind: 'rule', id: 'r1', propertyId: amount.id, condition: 'gt', value: 1 }] },
+    },
+  });
+  const titles = () => cmd['view.query']({ viewId }).rows.map((r) => r.title);
+  assert.deepEqual(titles(), ['t3', 't2']);
+  cmd['property.delete']({ propertyId: amount.id });
+  assert.deepEqual(titles(), ['t1', 't3', 't2']);
+  // the view is changed while the property is in the bin
+  cmd['view.update']({ viewId, config: { wrapAll: true } });
+  cmd['property.restore']({ propertyId: amount.id });
+  assert.deepEqual(titles(), ['t3', 't2']);
+  assert.equal(config().columns.find((c) => c.propertyId === amount.id)?.width, 333);
+});
+
+test('an ID property back from the bin numbers the rows added meanwhile, and never twice', () => {
+  const { cmd } = setup();
+  const { bundle } = cmd['database.create']({ parentId: null, inline: false, title: 'Tickets' });
+  const ds = bundle.dataSources[0]!.id;
+  const no = cmd['property.create']({ dataSourceId: ds, type: 'unique_id', name: 'No' }).property;
+  const rows = [cmd['row.create']({ dataSourceId: ds, title: 'A' }).row];
+  cmd['property.delete']({ propertyId: no.id });
+  rows.push(cmd['row.create']({ dataSourceId: ds, title: 'B' }).row, cmd['row.create']({ dataSourceId: ds, title: 'C' }).row);
+  cmd['property.restore']({ propertyId: no.id });
+  rows.push(cmd['row.create']({ dataSourceId: ds, title: 'D' }).row);
+  assert.deepEqual(rows.map((r) => cmd['row.get']({ pageId: r.id }).row.values[no.id]), [1, 2, 3, 4]);
+});
+
+test('property names are told apart without regard to case in every alphabet', () => {
+  const { cmd } = setup();
+  const { bundle } = cmd['database.create']({ parentId: null, inline: false, title: 'Names' });
+  const ds = bundle.dataSources[0]!.id;
+  const first = cmd['property.create']({ dataSourceId: ds, type: 'text', name: 'Élan' }).property;
+  assert.equal(code(() => cmd['property.create']({ dataSourceId: ds, type: 'text', name: 'élan' })), 'invalid');
+  cmd['property.delete']({ propertyId: first.id });
+  cmd['property.create']({ dataSourceId: ds, type: 'text', name: 'ÉLAN' });
+  assert.equal(cmd['property.restore']({ propertyId: first.id }).property.name, 'Élan 2');
+});

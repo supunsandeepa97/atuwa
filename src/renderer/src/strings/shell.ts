@@ -11,6 +11,11 @@ export const shellEn = {
     noPageHint: 'Pick a page on the left, or start a new one.',
     newPage: 'New page',
   },
+  crash: {
+    title: 'This part of Atuwa stopped working',
+    body: 'Your saved notes are safe. Reload the window to go on. If it happens again, please report it with the words below.',
+    reload: 'Reload',
+  },
   sidebar: {
     landmark: 'Sidebar',
     fallbackError: 'Something went wrong.',

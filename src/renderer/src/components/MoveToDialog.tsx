@@ -75,7 +75,10 @@ function Picker({ pageId, onPick }: { pageId: string; onPick?: (targetPageId: st
   }, [pages, text, pageId, m, onPick]);
 
   useEffect(() => setActive(0), [text]);
-  useEffect(() => document.getElementById(`move-to-${active}`)?.scrollIntoView({ block: 'nearest' }), [active, choices]);
+  // in braces: scrollIntoView gives a promise back, and React would take that for a clean-up function
+  useEffect(() => {
+    void document.getElementById(`move-to-${active}`)?.scrollIntoView({ block: 'nearest' });
+  }, [active, choices]);
 
   const close = (): void => {
     if (onPick) openBlockMove(null);

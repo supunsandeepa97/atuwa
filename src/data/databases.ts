@@ -270,8 +270,9 @@ function checkName(ctx: Ctx, sourceId: string, name: unknown, exceptId: string |
   if (trimmed === '') fail('invalid', 'A property needs a name.');
   if (trimmed.length > 200) fail('invalid', 'A property name can be up to 200 characters.');
   const taken = ctx.db
-    .prepare('select id from properties where data_source_id = ? and deleted_at is null and name = ? collate nocase and id <> ?')
-    .get(sourceId, trimmed, exceptId ?? '');
+    .prepare('select name from properties where data_source_id = ? and deleted_at is null and id <> ?')
+    .all<{ name: string }>(sourceId, exceptId ?? '')
+    .some((r) => r.name.toLowerCase() === trimmed.toLowerCase()); // not "collate nocase": that only knows A to Z
   if (taken) fail('invalid', `There is already a property called "${trimmed}".`, { name: trimmed });
   return trimmed;
 }

@@ -97,7 +97,7 @@ function TypeList({ current, onPick, testId, focusNow = false }: { current?: Pro
             key={ty}
             role="option"
             id={`${listId}-${i}`}
-            ref={i === idx && moved.current ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+            ref={i === idx && moved.current ? (el) => void el?.scrollIntoView({ block: 'nearest' }) : undefined}
             aria-selected={ty === current}
             data-testid="type-option"
             data-type={ty}
@@ -199,8 +199,12 @@ export function PropertyMenu({ anchor, prop, view, onClose, onFilter }: Property
     }
   };
   // a name that is refused keeps the menu open, with the reason
+  const nameRef = useRef<HTMLInputElement>(null);
   const close = (): void => {
-    void saveName().then((ok) => ok && onClose());
+    void saveName().then((ok) => {
+      if (ok) onClose();
+      else nameRef.current?.focus(); // back to the name: Escape drops it, typing mends it
+    });
   };
   useCommitBeforeLeave(saveName);
   const columns = view.config.columns;
@@ -296,6 +300,7 @@ export function PropertyMenu({ anchor, prop, view, onClose, onFilter }: Property
   return (
     <Popover anchor={anchor} label={d.property.menu(prop.name)} onClose={close} onCancel={onClose} testId="property-menu" width={part === 'options' ? 320 : 260}>
       <input
+        ref={nameRef}
         data-autofocus=""
         data-testid="property-name"
         aria-label={d.property.nameLabel}

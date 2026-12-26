@@ -4,6 +4,7 @@ import '@blocknote/core/fonts/inter.css';
 import '@blocknote/mantine/style.css';
 import './styles.css';
 import { App } from './App.tsx';
+import { Crash } from './components/Crash.tsx';
 
 // While an input method is composing (Sinhala phonetic, Japanese and others), Enter, Escape, Tab and
 // the arrows belong to it: they pick or drop the word being made. In text boxes the app's own use of
@@ -18,6 +19,8 @@ window.addEventListener(
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Crash whole>
+      <App />
+    </Crash>
   </StrictMode>,
 );

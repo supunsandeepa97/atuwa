@@ -1,5 +1,6 @@
 // Starts the built app on its own throwaway data folder. No test ever touches
 // Roaming\NotesApp (the real data) or Roaming\NotesApp-dev (the developer's data).
+import { spawnSync } from 'node:child_process';
 import { _electron as electron, test as base } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -26,15 +27,18 @@ export interface Running {
 
 /** The apps the running test started, for the pictures taken when it fails. */
 const started = new Set<ElectronApplication>();
+const said: string[] = [];
 
 /** The test function of every spec: when a test fails, a picture and the text of each window are kept. */
 export const test = base.extend<{ evidence: void }>({
   evidence: [
     async ({}, use, info) => {
       started.clear();
+      said.length = 0;
       await use();
       if (info.status === info.expectedStatus) return;
       let n = 0;
+      if (said.length > 0) console.log(`errors in the window:\n${said.slice(0, 20).join('\n').slice(0, 4000)}`);
       for (const app of started) {
         const child = app.process();
         if (child.exitCode !== null) continue;
@@ -45,7 +49,10 @@ export const test = base.extend<{ evidence: void }>({
           const text = await soon(page.evaluate(() => `focus: ${document.activeElement?.outerHTML.slice(0, 300)}\n\n${document.body.innerText}`));
           writeFileSync(info.outputPath(`window-${n}.txt`), text ?? 'the window did not answer');
         }
-        child.kill(); // a question on screen would keep it, and the next tests, waiting
+        // a question on screen would keep it, and the next tests, waiting. With its helpers: the
+        // process Playwright started may be a shell around the app.
+        if (process.platform === 'win32' && child.pid !== undefined) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F']);
+        else child.kill();
       }
     },
     { auto: true },
@@ -72,9 +79,14 @@ export async function launch(dataDir: string = freshDataDir(), extraEnv: Record<
   const problems: string[] = [];
   const outside: string[] = [];
   page.on('console', (msg) => {
-    if (msg.type() === 'error') problems.push(`console: ${msg.text()}`);
+    if (msg.type() !== 'error') return;
+    problems.push(`console: ${msg.text()}`);
+    said.push(msg.text());
   });
-  page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`));
+  page.on('pageerror', (err) => {
+    problems.push(`pageerror: ${err.message}`);
+    said.push(String(err.stack ?? err.message));
+  });
   page.on('request', (req) => {
     const url = req.url();
     if (!url.startsWith('file:') && !url.startsWith('data:') && !url.startsWith('blob:') && !url.startsWith('notesfile:')) outside.push(url);

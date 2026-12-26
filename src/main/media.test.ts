@@ -2,7 +2,7 @@
 // ranges, web address checks and reading a page's preview.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extractPreview, isRiskyToOpen, kindOfMime, mimeForName, parseRange, readCapped, safeFileName, SERVABLE, storedMime, webUrl, isPrivateAddress } from './media.ts';
+import { extractPreview, isRiskyToOpen, kindOfMime, mimeForName, parseRange, readCapped, safeFileName, SERVABLE, storedMime, webUrl, isPrivateAddress, isPlainMail } from './media.ts';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
 
@@ -82,4 +82,11 @@ test('addresses of this computer and the local network are known as such', () =>
 test('macro files, add-ins, remote desktop and database files are not opened', () => {
   for (const n of ['a.rdp', 'a.xll', 'a.xlam', 'a.docm', 'a.XLSM', 'a.theme', 'a.wsb', 'a.iqy', 'a.msu', 'a.accdb']) assert.equal(isRiskyToOpen(n), true, n);
   for (const n of ['a.docx', 'a.xlsx', 'a.pdf', 'a.txt', 'a.zip', 'a.csv']) assert.equal(isRiskyToOpen(n), false, n);
+});
+
+test('a mail link is one plain address and nothing more', () => {
+  for (const ok of ['mailto:me@example.com', 'MAILTO:a.b+c@example.lk']) assert.equal(isPlainMail(ok), true, ok);
+  for (const bad of ['mailto:', 'mailto:me', 'mailto:a@b.c?subject=x', 'mailto:a@b.c,d@e.f', 'mailto:a@b.c&cc=d', 'mailto:a@b.c\nx', 'https://a@b.c', `mailto:${'a'.repeat(500)}@b.c`, null, 7]) {
+    assert.equal(isPlainMail(bad), false, String(bad).slice(0, 40));
+  }
 });

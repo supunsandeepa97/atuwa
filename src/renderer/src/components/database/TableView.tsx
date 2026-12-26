@@ -164,9 +164,11 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
             lastCell.current = row && prop ? { row, prop } : null;
           }}
           onBlur={(e) => {
-            // focus moved somewhere else on purpose (not lost to a redraw): forget the cell
+            // focus moves somewhere else on purpose (not lost to a redraw): forget the cell. Also for a
+            // place inside the table: onFocus notes the new cell. A redraw between the two used to
+            // pull the focus back.
             const next = e.relatedTarget as Node | null;
-            if (next !== null && !gridRef.current?.contains(next) && !(next instanceof Element && next.closest('[data-popover]'))) lastCell.current = null;
+            if (next !== null && !(next instanceof Element && next.closest('[data-popover]'))) lastCell.current = null;
           }}
         >
           {/* header */}
