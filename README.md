@@ -7,7 +7,7 @@
 
 <p align="center">A free, open-source notes app that keeps your pages and databases on your own computer.</p>
 
-![Atuwa showing a page with a checklist and a table](docs/images/page-light.png)
+![Atuwa showing a page with a heading and a checklist](docs/images/page-light.png)
 
 Atuwa (ah-TOO-wah) is named after අටුව, the store where a Sri Lankan household keeps its rice until the next harvest.
 
