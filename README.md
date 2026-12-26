@@ -50,7 +50,7 @@ Atuwa doesn't update itself. To update, run the newer installer. If Atuwa is ope
 
 **Databases**
 - Full-page or inline tables, where every row is a page
-- Text, number, select, multi-select, status, date, checkbox, link, email, phone, files, ID, created and edited time columns
+- Text, number, select, multi-select, status, date, checkbox, link, email, phone, ID, created and edited time columns
 - Sorting, filtering and more than one saved view
 
 **Backups**
