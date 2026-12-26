@@ -127,8 +127,6 @@ test('a row is a page: its body saves like any page, it is found by search, and 
   assert.equal(code(() => cmd['page.create']({ parentId: bundle.database.id })), 'invalid');
   const other = cmd['page.create']({ parentId: null, title: 'Loose page' }).page;
   assert.equal(code(() => cmd['page.move']({ pageId: other.id, newParentId: bundle.database.id })), 'invalid');
-  assert.equal(code(() => cmd['page.duplicate']({ pageId: row.id })), 'invalid');
-  assert.equal(code(() => cmd['page.duplicate']({ pageId: bundle.database.id })), 'invalid');
   // reordering inside the database is fine
   assert.equal(code(() => cmd['page.move']({ pageId: row.id, newParentId: bundle.database.id, position: keyBetween(row.position, null) })), null);
   // a page mention suggestion marks rows
@@ -344,4 +342,101 @@ test('changing a property type converts the values', () => {
   assert.equal(cmd['row.get']({ pageId: r1.id }).row.values[t.id], options[0]!.id);
   cmd['property.changeType']({ propertyId: t.id, type: 'text' });
   assert.deepEqual(cmd['row.get']({ pageId: r2.id }).row.values[t.id], [{ type: 'text', text: 'B2' }]);
+});
+
+test('duplicating a database copies its properties, options, values, views and row pages, with ids of their own', () => {
+  const { cmd } = setup();
+  const { bundle } = cmd['database.create']({ parentId: null, inline: false, title: 'Stock' });
+  const source = bundle.dataSources[0]!.id;
+  const qty = cmd['property.create']({ dataSourceId: source, name: 'Qty', type: 'number' }).property;
+  const kind = cmd['property.create']({ dataSourceId: source, name: 'Kind', type: 'select', config: { options: [{ name: 'Dry', colour: 'blue' }] } }).property;
+  const no = cmd['property.create']({ dataSourceId: source, name: 'No', type: 'unique_id' }).property;
+  const gone = cmd['property.create']({ dataSourceId: source, name: 'Old', type: 'text' }).property;
+  const dry = (kind.config as { options: { id: string }[] }).options[0]!.id;
+  const rice = cmd['row.create']({ dataSourceId: source, title: 'Rice', values: { [qty.id]: 12, [kind.id]: dry } }).row;
+  const dhal = cmd['row.create']({ dataSourceId: source, title: 'Dhal', values: { [qty.id]: 3 } }).row;
+  cmd['property.delete']({ propertyId: gone.id });
+  const viewId = bundle.views[0]!.id;
+  cmd['view.update']({ viewId, config: { sorts: [{ propertyId: qty.id, direction: 'ascending' }], filter: { kind: 'group', id: 'g', op: 'and', items: [{ kind: 'rule', id: 'r', propertyId: qty.id, condition: 'gt', value: 5 }] } } });
+  const body = cmd['page.get']({ pageId: rice.id });
+  cmd['blocks.save']({ pageId: rice.id, baseRevision: body.revision, upserts: [{ id: uuidv7(), parentBlockId: null, type: 'paragraph', props: {}, content: [{ type: 'text', text: 'Keeps for a year' }], position: keyBetween(null, null) }], deletes: [] });
+  cmd['page.trash']({ pageId: cmd['row.create']({ dataSourceId: source, title: 'Binned' }).row.id });
+
+  const out = cmd['page.duplicate']({ pageId: bundle.database.id });
+  assert.equal(out.page.title, 'Stock (copy)');
+  assert.equal(out.page.kind, 'database');
+  const copy = cmd['database.get']({ databaseId: out.page.id });
+  const names = (b: typeof copy) => b.properties.map((p) => [p.name, p.type]);
+  assert.deepEqual(names(copy), names(cmd['database.get']({ databaseId: bundle.database.id })));
+  const old = new Set([source, qty.id, kind.id, no.id, viewId]);
+  for (const id of [copy.dataSources[0]!.id, ...copy.properties.map((p) => p.id), ...copy.views.map((v) => v.id)]) assert.ok(!old.has(id));
+  const q2 = copy.properties.find((p) => p.name === 'Qty')!.id;
+  const k2 = copy.properties.find((p) => p.name === 'Kind')!.id;
+  const n2 = copy.properties.find((p) => p.name === 'No')!.id;
+  // the copied view filters and sorts on the copy's own property
+  assert.equal(copy.views[0]!.config.sorts[0]!.propertyId, q2);
+  const shown = cmd['view.query']({ viewId: copy.views[0]!.id });
+  assert.deepEqual(shown.rows.map((r) => r.title), ['Rice']);
+  assert.equal(shown.all, 2, 'the trashed row is not copied');
+  const r2 = shown.rows[0]!;
+  assert.notEqual(r2.id, rice.id);
+  assert.equal(r2.values[q2], 12);
+  assert.equal(r2.values[k2], dry);
+  assert.equal(r2.values[n2], 1);
+  assert.deepEqual(cmd['page.get']({ pageId: r2.id }).blocks.map((b) => b.content), [[{ type: 'text', text: 'Keeps for a year' }]]);
+  assert.deepEqual(cmd['property.listDeleted']({ databaseId: out.page.id }).map((p) => p.name), ['Old']);
+  // the two are separate: a change in the copy leaves the original alone
+  cmd['row.setValue']({ pageId: r2.id, propertyId: q2, value: 99 });
+  assert.equal(cmd['row.get']({ pageId: rice.id }).row.values[qty.id], 12);
+  assert.equal(cmd['row.get']({ pageId: dhal.id }).row.values[qty.id], 3);
+  assert.equal(cmd['row.create']({ dataSourceId: copy.dataSources[0]!.id, title: 'Next' }).row.values[n2], 4, 'the ID counter goes on');
+});
+
+test('duplicating a row puts a copy after it, with its values, its page and a new ID', () => {
+  const { cmd } = setup();
+  const { bundle } = cmd['database.create']({ parentId: null, inline: false, title: 'Jobs' });
+  const source = bundle.dataSources[0]!.id;
+  const no = cmd['property.create']({ dataSourceId: source, name: 'No', type: 'unique_id' }).property;
+  const qty = cmd['property.create']({ dataSourceId: source, name: 'Qty', type: 'number' }).property;
+  const a = cmd['row.create']({ dataSourceId: source, title: 'First', values: { [qty.id]: 5 } }).row;
+  cmd['row.create']({ dataSourceId: source, title: 'Second' });
+  cmd['page.create']({ parentId: a.id, title: 'Under the row' });
+  const out = cmd['page.duplicate']({ pageId: a.id });
+  assert.ok(out.changes.databases?.includes(bundle.database.id));
+  const rows = cmd['view.query']({ viewId: bundle.views[0]!.id }).rows;
+  assert.deepEqual(rows.map((r) => [r.title, r.values[no.id], r.values[qty.id]]), [['First', 1, 5], ['First (copy)', 3, 5], ['Second', 2, undefined]]);
+  assert.deepEqual(cmd['page.children']({ parentId: out.page.id }).map((p) => p.title), ['Under the row']);
+});
+
+test('duplicating a page copies the inline database in it, and an inline database copies next to itself', () => {
+  const { cmd } = setup();
+  const host = cmd['page.create']({ parentId: null, title: 'Plan' }).page;
+  const { bundle } = cmd['database.create']({ parentId: host.id, inline: true, title: 'Tasks' });
+  cmd['row.create']({ dataSourceId: bundle.dataSources[0]!.id, title: 'One' });
+  const copy = cmd['page.duplicate']({ pageId: host.id }).page;
+  const line = cmd['page.get']({ pageId: copy.id }).blocks;
+  assert.deepEqual(line.map((b) => b.type), ['child_database']);
+  assert.notEqual(line[0]!.refPageId, bundle.database.id);
+  const inner = cmd['database.get']({ databaseId: line[0]!.refPageId! });
+  assert.equal(inner.database.isInline, true);
+  assert.equal(inner.database.parentId, copy.id);
+  assert.deepEqual(cmd['view.query']({ viewId: inner.views[0]!.id }).rows.map((r) => r.title), ['One']);
+  cmd['page.duplicate']({ pageId: bundle.database.id });
+  const after = cmd['page.get']({ pageId: host.id }).blocks;
+  assert.deepEqual(after.map((b) => b.type), ['child_database', 'child_database']);
+});
+
+test('a page made after a line gets its line right there, also inside a folded line', () => {
+  const { cmd } = setup();
+  const host = cmd['page.create']({ parentId: null, title: 'Host' }).page;
+  const [one, two, inner] = [uuidv7(), uuidv7(), uuidv7()];
+  const k1 = keyBetween(null, null);
+  const line = (id: string, parentBlockId: string | null, text: string, position: string) => ({ id, parentBlockId, type: 'paragraph' as const, props: {}, content: [{ type: 'text' as const, text }], position });
+  cmd['blocks.save']({ pageId: host.id, baseRevision: 0, upserts: [line(one!, null, 'one', k1), line(two!, null, 'two', keyBetween(k1, null)), line(inner!, one!, 'inner', k1)], deletes: [] });
+  const a = cmd['page.create']({ parentId: host.id, afterBlockId: one! }).page;
+  const b = cmd['page.create']({ parentId: host.id, afterBlockId: inner! }).page;
+  const blocks = cmd['page.get']({ pageId: host.id }).blocks;
+  const top = blocks.filter((x) => x.parentBlockId === null).sort((x, y) => (x.position < y.position ? -1 : 1));
+  assert.deepEqual(top.map((x) => x.refPageId ?? x.id), [one, a.id, two]);
+  assert.equal(blocks.find((x) => x.refPageId === b.id)!.parentBlockId, one);
 });

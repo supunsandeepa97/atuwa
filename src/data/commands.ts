@@ -60,7 +60,7 @@ function withRowDatabases<T extends { changes: Changes }>(ctx: Ctx, result: T, p
 export function createCommands(ctx: Ctx) {
   return {
     // ----- F01 write a new page -----
-    'page.create': (input: { parentId: string | null; position?: string; title?: string }) => pages.createPage(ctx, input),
+    'page.create': (input: { parentId: string | null; position?: string; title?: string; afterBlockId?: string | null }) => pages.createPage(ctx, input),
 
     'page.get': (input: { pageId: string }) => {
       const page = pages.getPage(ctx, input.pageId);

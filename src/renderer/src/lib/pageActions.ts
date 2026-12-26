@@ -2,7 +2,7 @@
 import type { PageSummary } from '../../../data/types.ts';
 import { keyBetween } from '../../../data/order.ts';
 import { call, isCommandError } from './bridge.ts';
-import { forgetPages, getAppState, openCreatedPage, openPage, saveOpenPage } from '../state/app.ts';
+import { forgetPages, getAppState, openCreatedPage, openPage, rememberClosedByTrash, reopenAfterRestore, saveOpenPage } from '../state/app.ts';
 import { t } from '../strings/index.ts';
 
 /** Every live page, parents before children, with the titles of its parents. */
@@ -47,6 +47,7 @@ export async function trashPage(pageId: string): Promise<void> {
       gone.add(open);
     }
   }
+  if (open !== null && gone.has(open)) rememberClosedByTrash(pageId, open);
   forgetPages(gone);
 }
 
@@ -63,6 +64,17 @@ export async function toggleFavourite(pageId: string, on: boolean): Promise<void
 export async function createInside(parentId: string | null): Promise<void> {
   await saveOpenPage();
   const { page } = await call('page.create', { parentId });
+  await openCreatedPage(page);
+}
+
+/** The sidebar's "+" on a database: a new row in it, opened as a page. */
+export async function createRowIn(databaseId: string): Promise<void> {
+  await saveOpenPage();
+  const bundle = await call('database.get', { databaseId });
+  const source = bundle.dataSources[0];
+  if (source === undefined) return;
+  const { row } = await call('row.create', { dataSourceId: source.id });
+  const { page } = await call('page.get', { pageId: row.id });
   await openCreatedPage(page);
 }
 
@@ -135,6 +147,7 @@ async function forgetIfGone(ids: string[]): Promise<void> {
 /** Brings back a page and what was trashed with it. True when it had to go to the top level. */
 export async function restoreFromTrash(pageId: string): Promise<boolean> {
   const res = await call('page.restore', { pageId });
+  reopenAfterRestore(pageId);
   return res.movedToTopLevel;
 }
 

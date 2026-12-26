@@ -57,6 +57,7 @@ export const desktopEn = {
       working: 'Working…',
       made: 'Backup made.',
       none: 'No backups yet.',
+      beforeUpdate: (when: string) => `${when} (kept from before an update)`,
       restore: 'Restore',
       listLabel: 'Backups',
       size: (kb: string) => `${kb}`,

@@ -58,10 +58,10 @@ export function listBacklinks(
  * What a mention or link shows for a page: its title, icon and whether it is in the trash.
  * Reading it never stamps the page as opened (page.get does). Null when the page is gone.
  */
-export function pageLabel(ctx: Ctx, pageId: string): { id: string; title: string; iconEmoji: string | null; trashed: boolean } | null {
+export function pageLabel(ctx: Ctx, pageId: string): { id: string; title: string; iconEmoji: string | null; trashed: boolean; isDatabase: boolean } | null {
   const r = ctx.db
-    .prepare('select id, title, icon_emoji, trashed_at from pages where id = ?')
-    .get<{ id: string; title: string; icon_emoji: string | null; trashed_at: string | null }>(pageId);
+    .prepare('select id, title, icon_emoji, trashed_at, kind from pages where id = ?')
+    .get<{ id: string; title: string; icon_emoji: string | null; trashed_at: string | null; kind: string }>(pageId);
   if (!r) return null;
-  return { id: r.id, title: r.title, iconEmoji: r.icon_emoji, trashed: r.trashed_at !== null };
+  return { id: r.id, title: r.title, iconEmoji: r.icon_emoji, trashed: r.trashed_at !== null, isDatabase: r.kind === 'database' };
 }

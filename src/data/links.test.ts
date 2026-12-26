@@ -87,8 +87,8 @@ test('pageLabel: title, icon and trash state; null for a page that is gone; neve
   const { db, ctx } = setup();
   page(db, 'live', 'Live page');
   page(db, 'bin', 'Binned page', { trashed: true });
-  assert.deepEqual(pageLabel(ctx, 'live'), { id: 'live', title: 'Live page', iconEmoji: null, trashed: false });
-  assert.deepEqual(pageLabel(ctx, 'bin'), { id: 'bin', title: 'Binned page', iconEmoji: null, trashed: true });
+  assert.deepEqual(pageLabel(ctx, 'live'), { id: 'live', title: 'Live page', iconEmoji: null, trashed: false, isDatabase: false });
+  assert.deepEqual(pageLabel(ctx, 'bin'), { id: 'bin', title: 'Binned page', iconEmoji: null, trashed: true, isDatabase: false });
   assert.equal(pageLabel(ctx, 'nope'), null);
   const opened = db.prepare('select last_opened_at as o from pages where id = ?').get<{ o: string | null }>('live');
   assert.equal(opened?.o ?? null, null);

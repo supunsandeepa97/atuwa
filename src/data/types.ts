@@ -250,7 +250,7 @@ export interface FilesApi {
 export interface BackupApi {
   /** VACUUM INTO <dataDir>\backups\notes-<YYYYMMDD-HHmmss>.db, copies files not yet in backups\files\, keeps the newest `keep` (default 14). */
   backupNow(ctx: import('./context.ts').Ctx, keep?: number): { path: string; removed: number };
-  listBackups(ctx: import('./context.ts').Ctx): { path: string; name: string; sizeBytes: number; createdAt: string }[];
+  listBackups(ctx: import('./context.ts').Ctx): { path: string; name: string; sizeBytes: number; createdAt: string; beforeUpdate: boolean }[];
 }
 
 export interface WindowState {

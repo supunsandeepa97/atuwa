@@ -1,10 +1,10 @@
 // A full-page database (S16 as its own page): the top bar, the database's title, then its views.
 // The title is the page title (page.update), saved as typed, like a page's.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MoreHorizontal, RotateCcw, Star, Trash2 } from 'lucide-react';
 import type { Page } from '../../../../data/types.ts';
 import { call, onEvent } from '../../lib/bridge.ts';
-import { copyPageLink, restoreFromTrash, toggleFavourite, trashPage } from '../../lib/pageActions.ts';
+import { copyPageLink, duplicatePage, restoreFromTrash, toggleFavourite, trashPage } from '../../lib/pageActions.ts';
 import { onBeforeLeavePage, openMoveTo, rememberTitle } from '../../state/app.ts';
 import { t } from '../../strings/index.ts';
 import { Menu } from '../Menu.tsx';
@@ -22,7 +22,15 @@ export function DatabasePage({ initial }: { initial: Page }) {
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<string | null>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const live = page.trashedAt === null;
+  // a long title wraps and the box grows with it
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [title]);
 
   const flush = async (): Promise<void> => {
     window.clearTimeout(timer.current);
@@ -32,8 +40,11 @@ export function DatabasePage({ initial }: { initial: Page }) {
     try {
       const { page: saved } = await call('page.update', { pageId: page.id, title: next });
       setPage(saved);
-    } catch {
-      // shown again on the next load; nothing is lost from the box
+      setFailure(null);
+    } catch (err) {
+      // still in the box: kept as unsaved, so leaving the page or the next letter tries again
+      pending.current ??= next;
+      setFailure(err instanceof Error ? err.message : String(err));
     }
   };
   const flushRef = useRef(flush);
@@ -70,6 +81,12 @@ export function DatabasePage({ initial }: { initial: Page }) {
   const items: MenuItem[] = [
     { kind: 'action', id: 'favourite', label: page.isFavourite ? pm.favouriteOff : pm.favouriteOn, onRun: () => void toggleFavourite(page.id, !page.isFavourite) },
     { kind: 'action', id: 'copyLink', label: pm.copyLink, shortcut: pm.copyLinkShortcut, onRun: () => void copyPageLink(page.id) },
+    {
+      kind: 'action',
+      id: 'duplicate',
+      label: pm.duplicate,
+      onRun: () => void duplicatePage(page.id).catch((err: unknown) => setFailure(err instanceof Error ? err.message : String(err))),
+    },
     { kind: 'action', id: 'moveTo', label: pm.moveTo, onRun: () => openMoveTo(page.id) },
     { kind: 'separator' },
     { kind: 'action', id: 'trash', label: pm.trash, danger: true, onRun: () => void trashPage(page.id) },
@@ -149,6 +166,11 @@ export function DatabasePage({ initial }: { initial: Page }) {
             className="block w-full resize-none overflow-hidden bg-transparent text-display text-fg placeholder:text-faint focus-visible:outline-none"
           />
         </h1>
+        {failure !== null ? (
+          <p role="alert" className="pb-2 text-sm text-danger" data-testid="db-title-failure">
+            {failure}
+          </p>
+        ) : null}
         <DatabaseView databaseId={page.id} mode="page" readOnly={!live} />
       </div>
     </div>

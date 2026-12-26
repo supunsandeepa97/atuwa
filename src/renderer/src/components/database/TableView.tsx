@@ -1,6 +1,6 @@
 // The table layout (S16): a header of properties, one row per page, a "+ New" line and "Show more".
 // Cells are a grid: arrows move between them, Enter or a typed letter edits (cells.tsx).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { ArrowUpRight, GripVertical, Plus } from 'lucide-react';
 import type { Property, QueryResult, RowData, View } from '../../../../data/dbtypes.ts';
@@ -68,8 +68,9 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
 
   // A cell that had focus keeps it when the rows are drawn again (a sort can move its row, and a
   // moved element loses focus): keys typed next must still land in it.
+  // A layout effect: focus is back before any key can arrive.
   const lastCell = useRef<{ row: string; prop: string } | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const cellNow = lastCell.current;
     if (cellNow === null) return;
     const active = document.activeElement;
@@ -320,9 +321,9 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
         </div>
       </div>
       {notice !== null ? (
-        <p role="status" className="px-2 py-1 text-xs text-muted" data-testid="db-notice">
+        <div role="status" className="px-2 py-1 text-xs text-muted" data-testid="db-notice">
           {notice}
-        </p>
+        </div>
       ) : null}
 
       {propMenu !== null ? (
@@ -343,6 +344,12 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
           onClose={() => setRowMenu(null)}
           items={[
             { kind: 'action', id: 'open', label: d.table.rowOpen, onRun: () => void open(rowMenu.row, false) },
+            {
+              kind: 'action',
+              id: 'duplicate',
+              label: t.shell.rowMenu.duplicate,
+              onRun: () => void call('page.duplicate', { pageId: rowMenu.row.id }).catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err))),
+            },
             {
               kind: 'action',
               id: 'up',

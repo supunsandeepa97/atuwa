@@ -121,6 +121,19 @@ async function go(place: string | null, history: { back: string[]; forward: stri
   else set({ home: false, pageId: place, searchOpen: false, trashOpen: false, ...history });
 }
 
+/** Trashing the open page (or a page above it) closes it; bringing that page back opens it again. */
+let closedByTrash: { trashed: string; open: string } | null = null;
+export function rememberClosedByTrash(trashed: string, open: string): void {
+  closedByTrash = { trashed, open };
+}
+export function reopenAfterRestore(restored: string): void {
+  const was = closedByTrash;
+  if (was === null || was.trashed !== restored) return;
+  closedByTrash = null;
+  // only when nothing else was opened since; the trash panel stays as it is
+  if (state.pageId === null && !state.home) set({ pageId: was.open });
+}
+
 export async function openPage(pageId: string | null): Promise<void> {
   if (pageId === state.pageId && !state.home) {
     set({ searchOpen: false, trashOpen: false });
@@ -249,6 +262,7 @@ export interface PageLabel {
   exists: boolean;
   /** True while the page is in the trash. */
   trashed: boolean;
+  isDatabase: boolean;
 }
 
 const labels = new Map<string, PageLabel>();
@@ -265,11 +279,11 @@ function loadLabel(pageId: string): void {
     .then((label) => {
       labels.set(
         pageId,
-        label ? { title: label.title, iconEmoji: label.iconEmoji, exists: true, trashed: label.trashed } : { title: '', iconEmoji: null, exists: false, trashed: false },
+        label ? { title: label.title, iconEmoji: label.iconEmoji, exists: true, trashed: label.trashed, isDatabase: label.isDatabase } : { title: '', iconEmoji: null, exists: false, trashed: false, isDatabase: false },
       );
     })
     .catch((err: unknown) => {
-      if (isCommandError(err, 'not_found')) labels.set(pageId, { title: '', iconEmoji: null, exists: false, trashed: false });
+      if (isCommandError(err, 'not_found')) labels.set(pageId, { title: '', iconEmoji: null, exists: false, trashed: false, isDatabase: false });
     })
     .finally(() => {
       loading.delete(pageId);
@@ -295,7 +309,7 @@ export function usePageLabel(pageId: string): PageLabel | undefined {
 /** A title the window already knows (typed in the title box) goes straight into the cache. */
 export function rememberTitle(pageId: string, title: string): void {
   const old = labels.get(pageId);
-  labels.set(pageId, { title, iconEmoji: old?.iconEmoji ?? null, exists: true, trashed: old?.trashed ?? false });
+  labels.set(pageId, { title, iconEmoji: old?.iconEmoji ?? null, exists: true, trashed: old?.trashed ?? false, isDatabase: old?.isDatabase ?? false });
   for (const l of labelListeners) l();
 }
 

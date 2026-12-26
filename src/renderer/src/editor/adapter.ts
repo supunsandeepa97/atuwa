@@ -35,6 +35,7 @@ const TO_STORED: Record<string, BlockType> = {
   columnList: 'column_list',
   column: 'column',
   image: 'image',
+  video: 'video',
   audio: 'audio',
   file: 'file',
   pdf: 'pdf',
@@ -43,7 +44,7 @@ const TO_STORED: Record<string, BlockType> = {
 };
 
 /** Editor types that hold no text of their own (BlockNote content "none"); they may hold nested blocks. */
-const NO_CONTENT = new Set(['childPage', 'childDatabase', 'divider', 'equation', 'tableOfContents', 'columnList', 'column', 'image', 'audio', 'file', 'pdf', 'bookmark', 'linkToPage']);
+const NO_CONTENT = new Set(['childPage', 'childDatabase', 'divider', 'equation', 'tableOfContents', 'columnList', 'column', 'image', 'video', 'audio', 'file', 'pdf', 'bookmark', 'linkToPage']);
 
 /** Table settings kept in the stored block's props (the stored table content holds only the cell text). */
 const TABLE_PROP_KEYS = ['columnWidths', 'headerRows', 'headerCols', 'cellProps'] as const;

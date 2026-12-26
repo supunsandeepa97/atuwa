@@ -29,11 +29,6 @@ export function kindOfMime(mime: string): FileKind {
   return 'file';
 }
 
-/** The editor block a kind of file goes in. Video blocks are switched off (M4), so a video is a file card. */
-export function blockTypeFor(kind: FileKind): Exclude<FileKind, 'video'> {
-  return kind === 'video' ? 'file' : kind;
-}
-
 export function filePropsOf(row: FileRow): { fileId: string; name: string; size: number } {
   return { fileId: row.id, name: row.originalName, size: row.sizeBytes };
 }
@@ -46,7 +41,7 @@ export function filePropsOf(row: FileRow): { fileId: string; name: string; size:
 export async function uploadFile(file: File): Promise<Record<string, unknown>> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const row = await call('file.import', { bytes, name: file.name || 'file' });
-  return { type: blockTypeFor(kindOfMime(row.mime)), props: filePropsOf(row) };
+  return { type: kindOfMime(row.mime), props: filePropsOf(row) };
 }
 
 const stop = (e: ReactKeyboardEvent): void => e.stopPropagation();
@@ -173,7 +168,14 @@ function VisualMedia({ kind, props, editable, update }: {
       <div className={`flex w-full ${JUSTIFY[props.align] ?? 'justify-start'}`}>
         <div ref={frame} className="group relative max-w-full" style={width > 0 ? { width: `${width}px` } : undefined}>
           {broken ? (
-            <div className="rounded-md bg-surface px-3 py-3 text-sm text-faint">{t.editor.media.missing}</div>
+            <div className="flex flex-wrap items-center gap-2 rounded-md bg-surface px-3 py-3 text-sm text-muted" data-testid="media-broken">
+              <span>{kind === 'video' ? t.editor.media.videoBroken(props.name) : t.editor.media.missing}</span>
+              {kind === 'video' ? (
+                <button type="button" data-testid="media-open" className="rounded-md border border-border-input bg-bg px-2 py-0.5 text-fg hover:bg-surface-hover" onClick={() => void call('file.open', { fileId: props.fileId }).then(clearFailure, fail)}>
+                  {t.editor.media.open}
+                </button>
+              ) : null}
+            </div>
           ) : kind === 'image' ? (
             <img
               src={src}
@@ -204,7 +206,7 @@ function VisualMedia({ kind, props, editable, update }: {
           ) : null}
           <div
             role="toolbar"
-            aria-label={t.editor.media.tools}
+            aria-label={kind === 'video' ? t.editor.media.videoTools : t.editor.media.tools}
             className="absolute right-2 top-2 flex gap-0.5 rounded-md border border-border bg-surface-raised p-0.5 opacity-0 shadow-sm group-hover:opacity-100 focus-within:opacity-100"
           >
             {editable ? (
@@ -228,7 +230,7 @@ function VisualMedia({ kind, props, editable, update }: {
         }} />
       ) : null}
       <Caption value={props.caption} editable={editable} onChange={(caption) => update({ caption })} />
-      {failure ? <p role="alert" className="text-sm text-danger">{failure}</p> : null}
+      {failure ? <div role="alert" className="text-sm text-danger">{failure}</div> : null}
       {full ? <FullScreen src={src} alt={props.alt} onClose={() => setFull(false)} /> : null}
     </div>
   );
@@ -299,7 +301,7 @@ function AudioMedia({ props, editable, update }: { props: { fileId: string; name
         </div>
       </div>
       <Caption value={props.caption} editable={editable} onChange={(caption) => update({ caption })} />
-      {failure ? <p role="alert" className="text-sm text-danger">{failure}</p> : null}
+      {failure ? <div role="alert" className="text-sm text-danger">{failure}</div> : null}
     </div>
   );
 }
@@ -333,7 +335,7 @@ function FileCard({ kind, props, editable, update }: { kind: 'file' | 'pdf'; pro
         </div>
       </div>
       <Caption value={props.caption} editable={editable} onChange={(caption) => update({ caption })} />
-      {failure ? <p role="alert" className="text-sm text-danger">{failure}</p> : null}
+      {failure ? <div role="alert" className="text-sm text-danger">{failure}</div> : null}
     </div>
   );
 }
@@ -360,12 +362,12 @@ function MediaRender({ kind, args }: { kind: FileKind; args: RenderArgs }) {
   const p = args.block.props as { fileId: string; name: string; size: number; caption: string; width: number; align: string; alt: string };
   const editable = args.editor.isEditable;
   const [failure, fail] = useFailure();
-  const pick = usePick(kind, (row) => args.editor.updateBlock(args.block as never, { type: blockTypeFor(kindOfMime(row.mime)) === kind ? kind : 'file', props: filePropsOf(row) } as never), fail);
+  const pick = usePick(kind, (row) => args.editor.updateBlock(args.block as never, { type: kindOfMime(row.mime) === kind ? kind : 'file', props: filePropsOf(row) } as never), fail);
   if (p.fileId === '') {
     return (
       <div className="w-full">
         <EmptyFileBlock kind={kind} editable={editable} onPick={() => void pick()} />
-        {failure ? <p role="alert" className="text-sm text-danger">{failure}</p> : null}
+        {failure ? <div role="alert" className="text-sm text-danger">{failure}</div> : null}
       </div>
     );
   }
@@ -473,7 +475,7 @@ function BookmarkView({ args }: { args: RenderArgs }) {
             {busy ? t.editor.bookmark.loading : t.editor.bookmark.add}
           </button>
         </form>
-        {problem ? <p role="alert" className="mt-1 text-sm text-danger">{problem}</p> : null}
+        {problem ? <div role="alert" className="mt-1 text-sm text-danger">{problem}</div> : null}
       </div>
     );
   }

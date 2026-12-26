@@ -6,7 +6,7 @@ import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from '@blockno
 import { getDefaultReactSlashMenuItems, SideMenu, SideMenuController, SuggestionMenuController, useCreateBlockNote } from '@blocknote/react';
 import type { DefaultReactSuggestionItem, SideMenuProps } from '@blocknote/react';
 import { getMultiColumnSlashMenuItems, multiColumnDropCursor } from '@blocknote/xl-multi-column';
-import { AlertTriangle, CalendarDays, Database, CheckSquare, File as FileIcon, FileText, Globe, Image as ImageIcon, ImagePlus, Link2, Music, Info, ListTree, Lock, MessageSquareText, MoreHorizontal, RotateCcw, Sigma, SmilePlus, Star, Table, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Database, CheckSquare, File as FileIcon, FilePlus, FileText, Film, Globe, Image as ImageIcon, ImagePlus, Link2, Music, Info, ListTree, Lock, MessageSquareText, MoreHorizontal, RotateCcw, Sigma, SmilePlus, Star, Table, Trash2, X } from 'lucide-react';
 import type { Block, Page } from '../../../data/types.ts';
 import { toEditorBlocks } from '../editor/adapter.ts';
 import type { EditorBlock } from '../editor/adapter.ts';
@@ -20,7 +20,7 @@ import { markFreshPicker, uploadFile } from '../editor/media.tsx';
 import { call, isCommandError, onEvent } from '../lib/bridge.ts';
 import { t } from '../strings/index.ts';
 import { blockNoteDictionary } from '../strings/editor.ts';
-import { clearJump, forgetCreatedPage, getAppState, onBeforeLeavePage, openMoveTo, openPage, peekCreatedPage, rememberTitle, saveOpenPage, setPageNotice, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
+import { clearJump, forgetCreatedPage, getAppState, onBeforeLeavePage, openCreatedPage, openMoveTo, openPage, peekCreatedPage, rememberTitle, saveOpenPage, setPageNotice, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
 import { copyPageLink, deleteForever, duplicatePage, restoreFromTrash, toggleFavourite, trashPage } from '../lib/pageActions.ts';
 import { paint } from '../lib/textFind.ts';
 import { needsLineSplit, splitLines } from '../lib/plainPaste.ts';
@@ -423,6 +423,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     // the button last pressed by mouse (Space after it goes to the page, see below)
     let pointerButton: Element | null = null;
     const onPointer = (e: PointerEvent): void => {
+      // a click inside a panel says nothing about the button that opened it and gets focus back
+      if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
       pointerButton = e.target instanceof Element ? e.target.closest('button') : null;
     };
     const onKey = (e: globalThis.KeyboardEvent): void => {
@@ -441,13 +443,16 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       // and sent the words into whatever it opened; it now goes to the page too. A button reached by
       // the keyboard (Tab, arrows) still takes Space, as it should.
       const clickedButton = active !== null && active === pointerButton;
-      if (e.key.length !== 1) pointerButton = null;
+      if (e.key.length !== 1 && e.key !== 'Escape') pointerButton = null; // Escape only closes what the click opened
       // A sidebar row clicked by mouse keeps focus, so the words typed next went nowhere, and
       // Delete would have moved the page just opened to the trash. After a mouse click the typing
       // keys belong to the page. Once an arrow or another non-typing key is used, the keyboard
       // belongs to the sidebar again (arrows, Enter, F2 and Delete work there as before).
       const typingKey = e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace' || e.key === 'Delete';
       const onClickedRow = active !== null && active === mouseRow && typingKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+      // A row focused another way (after a rename, its menu, a drag) has no use for letters either:
+      // they go to the page. Space, Enter, Delete and the arrows still act on the row.
+      const letterOnRow = active instanceof Element && active.matches('[role="treeitem"]') && e.key.length === 1 && e.key !== ' ';
       if (!typingKey) mouseRow = null;
       const onTopBarButton = active instanceof HTMLButtonElement && e.key.length === 1 && (e.key !== ' ' || clickedButton);
       // Phase 2: keys typed inside a database (its cells, menus and toolbar) belong to the database.
@@ -456,7 +461,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       const onRowCheckbox =
         active instanceof Element && active.matches('[data-testid="row-cell"][data-type="checkbox"]') && e.key.length === 1 && e.key !== ' ';
       if (!onRowCheckbox && active instanceof Element && active.closest('[data-db-root]')) return;
-      if (!nothing && !noCaret && !onTopBarButton && !onClickedRow && !onRowCheckbox) return;
+      if (!nothing && !noCaret && !onTopBarButton && !onClickedRow && !letterOnRow && !onRowCheckbox) return;
       if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
       if (e.key.length !== 1 && e.key !== 'Enter' && e.key !== 'Backspace' && e.key !== 'Delete') return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
@@ -709,8 +714,10 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
         },
       },
       { ...c.toc, icon: <ListTree size={18} strokeWidth={1.75} />, onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'tableOfContents' }) },
+      { ...c.subPage, icon: <FilePlus size={18} strokeWidth={1.75} />, onItemClick: () => void addSubPage() },
       { ...c.linkToPage, icon: <Link2 size={18} strokeWidth={1.75} />, onItemClick: () => markFreshPicker(insertOrUpdateBlockForSlashMenu(editor, { type: 'linkToPage' }).id) },
       { ...c.image, icon: <ImageIcon size={18} strokeWidth={1.75} />, onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'image' }) },
+      { ...c.video, icon: <Film size={18} strokeWidth={1.75} />, onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'video' }) },
       { ...c.audio, icon: <Music size={18} strokeWidth={1.75} />, onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'audio' }) },
       { ...c.file, icon: <FileIcon size={18} strokeWidth={1.75} />, onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'file' }) },
       { ...c.pdf, icon: <FileText size={18} strokeWidth={1.75} />, onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'pdf' }) },
@@ -733,6 +740,25 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     await autosave.flush();
     try {
       await call('database.create', { parentId: page.id, inline: true, afterBlockId: after, names: { title: t.db.defaults.title, tags: t.db.defaults.tags, view: t.db.defaults.view } });
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  /** "/page": a new page inside this one, its line after the line the caret is on, opened at once. */
+  const addSubPage = async (): Promise<void> => {
+    const autosave = autosaveRef.current;
+    if (!autosave) return;
+    let after: string | null = null;
+    try {
+      after = editor.getTextCursorPosition().block.id;
+    } catch {
+      after = null;
+    }
+    await saveOpenPage();
+    try {
+      const made = await call('page.create', { parentId: page.id, afterBlockId: after });
+      await openCreatedPage(made.page);
     } catch (err) {
       setFailure(err instanceof Error ? err.message : String(err));
     }
@@ -1087,7 +1113,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   const pageMenuItems = (): MenuItem[] => [
     { kind: 'action', id: 'favourite', label: page.isFavourite ? pm.favouriteOff : pm.favouriteOn, onRun: () => void setFavourite(!page.isFavourite) },
     { kind: 'action', id: 'copyLink', label: pm.copyLink, shortcut: pm.copyLinkShortcut, onRun: () => void copyPageLink(page.id) },
-    { kind: 'action', id: 'duplicate', label: pm.duplicate, onRun: () => void duplicatePage(page.id) },
+    { kind: 'action', id: 'duplicate', label: pm.duplicate, onRun: () => void duplicatePage(page.id).catch((err: unknown) => setFailure(err instanceof Error ? err.message : String(err))) },
     { kind: 'action', id: 'moveTo', label: pm.moveTo, onRun: () => openMoveTo(page.id) },
     { kind: 'separator' },
     { kind: 'label', label: pm.styleGroup },

@@ -118,3 +118,17 @@ test('listBackups with no backups folder is empty', () => {
   assert.deepEqual(listBackups(ctx), []);
   db.close();
 });
+
+test('a copy kept from before an update is listed, but never counted or removed by the daily rotation', () => {
+  const { db, ctx, dataDir } = setup();
+  const backups = path.join(dataDir, 'backups');
+  fs.mkdirSync(backups, { recursive: true });
+  const kept = 'notes-before-migration-002-20261101-080000.db';
+  fs.writeFileSync(path.join(backups, kept), 'x');
+  backupNow(ctx, 1);
+  backupNow(ctx, 1);
+  const list = listBackups(ctx);
+  assert.deepEqual(list.map((b) => [b.beforeUpdate, b.createdAt]), [[false, '2026-11-29T10:15:30.000Z'], [true, '2026-11-01T08:00:00.000Z']]);
+  assert.equal(list[1]!.name, kept);
+  db.close();
+});

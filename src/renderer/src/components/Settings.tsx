@@ -155,7 +155,7 @@ function Startup() {
   );
 }
 
-type BackupRow = { name: string; sizeBytes: number; createdAt: string };
+type BackupRow = { name: string; sizeBytes: number; createdAt: string; beforeUpdate: boolean };
 
 function Backups() {
   const s = t.desktop.settings.backups;
@@ -230,7 +230,7 @@ function Backups() {
         <ul aria-label={s.listLabel} data-testid="backup-list" className="flex flex-col">
           {(list ?? []).map((b) => (
             <li key={b.name} data-testid="backup-row" data-name={b.name} className="flex items-center gap-3 rounded-md px-2 py-1 hover:bg-surface-hover">
-              <span className="flex-1 text-sm text-fg">{formatWhen(b.createdAt)}</span>
+              <span className="flex-1 text-sm text-fg">{b.beforeUpdate ? s.beforeUpdate(formatWhen(b.createdAt)) : formatWhen(b.createdAt)}</span>
               <span className="text-xs text-faint">{formatBytes(b.sizeBytes)}</span>
               <button type="button" className={buttonClass} disabled={busy} data-testid="backup-restore" onClick={() => setConfirm(b)}>
                 {s.restore}

@@ -72,6 +72,7 @@ export const editorEn = {
     file: { title: 'File', subtext: 'Attach any file', aliases: ['file', 'attachment', 'upload'], group: G.media },
     pdf: { title: 'PDF', subtext: 'A PDF document, opened in its own app', aliases: ['pdf', 'document'], group: G.media },
     bookmark: { title: 'Web bookmark', subtext: 'A link with its title and picture', aliases: ['bookmark', 'link', 'url', 'web'], group: G.media },
+    subPage: { title: 'Page', subtext: 'A new page inside this one', aliases: ['page', 'sub-page', 'subpage', 'new page'], group: G.basic },
     linkToPage: { title: 'Link to page', subtext: 'A line that opens another page', aliases: ['link to page', 'page link', 'link'], group: G.advanced },
   },
   media: {
@@ -93,7 +94,9 @@ export const editorEn = {
     captionPlaceholder: 'Add a caption',
     resize: 'Drag to change the width',
     tools: 'Picture tools',
+    videoTools: 'Video tools',
     missing: 'The stored file is missing',
+    videoBroken: (name: string) => `${name === '' ? 'This video' : name} cannot be played here.`,
     failed: 'The file could not be added.',
     pdfLabel: 'PDF',
     size: (bytes: number) =>

@@ -1,7 +1,7 @@
 // One value of one row: how it looks and how it is edited. Used by the table (S16) and by the row
 // page's property list (S22). Every editor closes back onto its cell, so keys typed next land in the
 // cell (typing again opens the editor with that key) and never go nowhere.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { Check, X } from 'lucide-react';
 import type { DateValue, OptionColour, Property, RowData, SelectOption } from '../../../../data/dbtypes.ts';
@@ -121,6 +121,8 @@ export function ValueView({ prop, value }: { prop: Property; value: unknown }): 
   }
 }
 
+const SEED_EVENT = 'cell-seed';
+
 /** Types typed into straight in the cell (an input over the cell). */
 const TYPED = new Set(['title', 'text', 'number', 'url', 'email', 'phone']);
 const PICKED = new Set(['select', 'multi_select', 'status', 'date']);
@@ -165,10 +167,34 @@ export function Cell({ prop, row, onSave, onMove, extra, tabIndex = -1, readOnly
   const [error, setError] = useState<string | null>(null);
   const editable = !readOnly && !READ_ONLY.has(prop.type);
 
-  const backToCell = (): void => {
+  // Focus comes back to the cell in the same step the editor goes away: keys typed right after
+  // Enter must not fall between the two. `move` goes on to a neighbour (Tab); `typed` is what was
+  // typed while the value was still being saved, and opens the cell it was meant for.
+  const comingBack = useRef<{ move?: 'down' | 'right' | 'left'; typed: string } | null>(null);
+  const backToCell = (move?: 'down' | 'right' | 'left', typed = ''): void => {
+    comingBack.current = { move, typed };
     setEditing(null);
-    window.requestAnimationFrame(() => ref.current?.focus());
   };
+  useLayoutEffect(() => {
+    const back = comingBack.current;
+    if (editing !== null || back === null) return;
+    comingBack.current = null;
+    const active = document.activeElement;
+    // the editor closed because something else was clicked: that keeps the focus
+    if (active !== null && active !== document.body && !ref.current?.contains(active)) return;
+    ref.current?.focus();
+    if (back.move) onMove?.(back.move);
+    if (back.typed !== '') document.activeElement?.dispatchEvent(new CustomEvent(SEED_EVENT, { detail: back.typed }));
+  }, [editing]);
+
+  // Letters typed into the cell before this one while it was still saving (Tab, then typing).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !editable || prop.type === 'checkbox') return undefined;
+    const onSeed = (e: Event): void => setEditing({ seed: String((e as CustomEvent<string>).detail) });
+    el.addEventListener(SEED_EVENT, onSeed);
+    return () => el.removeEventListener(SEED_EVENT, onSeed);
+  }, [editable, prop.type]);
 
   const save = async (next: unknown): Promise<boolean> => {
     try {
@@ -181,9 +207,32 @@ export function Cell({ prop, row, onSave, onMove, extra, tabIndex = -1, readOnly
     }
   };
 
+  // A checkbox shows its new state at once, and the next press starts from what is shown. Working
+  // from the stored row alone, a second press before the row was read again repeated the first.
+  const [ahead, setAhead] = useState<boolean | null>(null);
+  const aheadNow = useRef<boolean | null>(null);
+  const toggles = useRef(0);
+  const stored = value === true;
+  const ticked = ahead ?? stored;
+  const setBoth = (v: boolean | null): void => {
+    aheadNow.current = v;
+    setAhead(v);
+  };
+  useEffect(() => {
+    if (toggles.current === 0 && aheadNow.current === stored) setBoth(null);
+  }, [row, stored]);
   const toggle = (): void => {
     if (!editable) return;
-    void save(value === true ? null : true);
+    const next = !(aheadNow.current ?? stored);
+    setBoth(next);
+    toggles.current += 1;
+    void save(next ? true : null).then((ok) => {
+      toggles.current -= 1;
+      if (toggles.current > 0) return;
+      if (!ok) setBoth(null);
+      // the stored row leads again, even if something else changed it in the meantime
+      else window.setTimeout(() => toggles.current === 0 && setBoth(null), 1000);
+    });
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
@@ -251,20 +300,20 @@ export function Cell({ prop, row, onSave, onMove, extra, tabIndex = -1, readOnly
       {prop.type === 'checkbox' ? (
         <span
           role="checkbox"
-          aria-checked={value === true}
+          aria-checked={ticked}
           aria-label={prop.name}
           data-testid="checkbox-cell"
-          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${value === true ? 'border-accent bg-accent text-on-accent' : 'border-border-input bg-bg'}`}
+          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${ticked ? 'border-accent bg-accent text-on-accent' : 'border-border-input bg-bg'}`}
         >
-          {value === true ? <Check size={12} strokeWidth={2.5} aria-hidden="true" /> : null}
+          {ticked ? <Check size={12} strokeWidth={2.5} aria-hidden="true" /> : null}
         </span>
       ) : editing && TYPED.has(prop.type) ? (
         <TextEditor
           prop={prop}
           initial={editing.seed ?? initialText(prop, value)}
           seeded={editing.seed !== null}
-          onCancel={backToCell}
-          onCommit={async (text, then) => {
+          onCancel={() => backToCell()}
+          onCommit={async (text, then, typedSince) => {
             let next: unknown = text;
             if (prop.type === 'number') {
               if (text.trim() === '') next = null;
@@ -275,8 +324,7 @@ export function Cell({ prop, row, onSave, onMove, extra, tabIndex = -1, readOnly
             } else if (prop.type !== 'title' && text.trim() === '') next = null;
             const ok = await save(next);
             if (!ok) return false;
-            backToCell();
-            if (then) window.requestAnimationFrame(() => onMove?.(then));
+            backToCell(then, typedSince());
             return true;
           }}
         />
@@ -290,9 +338,9 @@ export function Cell({ prop, row, onSave, onMove, extra, tabIndex = -1, readOnly
       )}
       {editing && PICKED.has(prop.type) && ref.current ? (
         prop.type === 'date' ? (
-          <DateEditor anchor={ref.current} prop={prop} value={(value as DateValue | undefined) ?? null} onSave={save} onClose={backToCell} />
+          <DateEditor anchor={ref.current} prop={prop} value={(value as DateValue | undefined) ?? null} onSave={save} onClose={() => backToCell()} />
         ) : (
-          <OptionPicker anchor={ref.current} prop={prop} value={value} seed={editing.seed} onSave={save} onClose={backToCell} />
+          <OptionPicker anchor={ref.current} prop={prop} value={value} seed={editing.seed} onSave={save} onClose={() => backToCell()} />
         )
       ) : null}
       {error !== null ? (
@@ -315,9 +363,11 @@ function TextEditor({
   prop: Property;
   initial: string;
   seeded: boolean;
-  onCommit: (text: string, then?: 'down' | 'right' | 'left') => Promise<boolean>;
+  /** `typedSince` hands over (once) the letters typed after the commit began. */
+  onCommit: (text: string, then: 'down' | 'right' | 'left' | undefined, typedSince: () => string) => Promise<boolean>;
   onCancel: () => void;
 }) {
+  const late = useRef('');
   const ref = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(initial);
   const done = useRef(false);
@@ -332,9 +382,16 @@ function TextEditor({
   const commit = async (then?: 'down' | 'right' | 'left'): Promise<void> => {
     if (done.current) return;
     done.current = true;
-    const ok = await onCommit(text, then);
+    late.current = '';
+    const ok = await onCommit(text, then, () => {
+      const typed = late.current;
+      late.current = '';
+      return typed;
+    });
     if (!ok) {
       done.current = false;
+      if (late.current !== '') setText((x) => x + late.current);
+      late.current = '';
       ref.current?.focus();
     }
   };
@@ -350,7 +407,11 @@ function TextEditor({
       onChange={(e) => setText(e.target.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+        if (done.current && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          // still saving: this box is about to close, so the letter waits for what opens next
+          e.preventDefault();
+          late.current += e.key;
+        } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
           e.preventDefault();
           void commit();
         } else if (e.key === 'Tab') {
@@ -391,6 +452,16 @@ function OptionPicker({
   const [options, setOptions] = useState<SelectOption[]>(optionsOf(prop));
   const [picked, setPicked] = useState<string[]>(multi ? ((value as string[] | undefined) ?? []) : typeof value === 'string' ? [value] : []);
   const [query, setQuery] = useState(seed ?? '');
+  // What is picked and which options exist right now: a second Enter can come before the first
+  // one is stored, and must build on it. The saves run one after another.
+  const pickedNow = useRef(picked);
+  const optionsNow = useRef(options);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const inTurn = (job: () => Promise<void>): Promise<void> => {
+    const next = queue.current.then(job);
+    queue.current = next.catch(() => undefined);
+    return next;
+  };
   const [active, setActive] = useState(0);
   const q = query.trim().toLowerCase();
   const shown = options.filter((o) => q === '' || o.name.toLowerCase().includes(q));
@@ -403,38 +474,46 @@ function OptionPicker({
   const activeIndex = Math.min(active, Math.max(0, rows.length - 1));
 
   const apply = async (ids: string[]): Promise<void> => {
+    pickedNow.current = ids;
     setPicked(ids);
     await onSave(multi ? (ids.length === 0 ? null : ids) : (ids[0] ?? null));
   };
 
   const pick = async (id: string): Promise<void> => {
-    if (multi) {
-      await apply(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
-      setQuery('');
-    } else {
-      await apply(picked[0] === id ? [] : [id]);
+    const have = pickedNow.current;
+    if (multi) await apply(have.includes(id) ? have.filter((x) => x !== id) : [...have, id]);
+    else {
+      await apply(have[0] === id ? [] : [id]);
       onClose();
     }
   };
 
   const create = async (name: string): Promise<void> => {
-    const option = { name, colour: nextColour(options.length) };
+    const have = optionsNow.current;
+    const same = have.find((o) => o.name.toLowerCase() === name.toLowerCase());
+    if (same) {
+      if (!pickedNow.current.includes(same.id)) await pick(same.id);
+      return;
+    }
+    const option = { name, colour: nextColour(have.length) };
     try {
-      const { property } = await call('property.update', { propertyId: prop.id, config: { ...prop.config, options: [...options, option] } });
+      const { property } = await call('property.update', { propertyId: prop.id, config: { ...prop.config, options: [...have, option] } });
       const next = optionsOf(property);
+      optionsNow.current = next;
       setOptions(next);
       const made = next.find((o) => o.name === name);
       if (made) await pick(made.id);
     } catch {
-      // the property refused the name (a comma, a duplicate): leave the box as typed
+      // the property refused the name (a comma, too long): put it back in the box
+      setQuery((q) => (q === '' ? name : q));
     }
   };
 
   const run = async (i: number): Promise<void> => {
     const r = rows[i];
     if (!r) return;
-    if (r.kind === 'option') await pick(r.option.id);
-    else await create(r.name);
+    if (multi) setQuery(''); // at once: letters typed while it is stored belong to the next one
+    await inTurn(() => (r.kind === 'option' ? pick(r.option.id) : create(r.name)));
   };
 
   const pickedOptions = picked.map((id) => options.find((o) => o.id === id)).filter((o): o is SelectOption => o !== undefined);
@@ -442,7 +521,7 @@ function OptionPicker({
     <Popover anchor={anchor} label={d.options.label(prop.name)} onClose={onClose} testId="option-picker" width={280} cover>
       <div className="flex flex-wrap items-center gap-1 border-b border-border px-1.5 pb-1.5 pt-1">
         {pickedOptions.map((o) => (
-          <OptionChip key={o.id} option={o} onRemove={() => void apply(picked.filter((x) => x !== o.id))} />
+          <OptionChip key={o.id} option={o} onRemove={() => void inTurn(() => apply(pickedNow.current.filter((x) => x !== o.id)))} />
         ))}
         <input
           data-autofocus=""
@@ -467,7 +546,7 @@ function OptionPicker({
               void run(activeIndex);
             } else if (e.key === 'Backspace' && query === '' && picked.length > 0) {
               e.preventDefault();
-              void apply(picked.slice(0, -1));
+              void inTurn(() => apply(pickedNow.current.slice(0, -1)));
             }
           }}
         />

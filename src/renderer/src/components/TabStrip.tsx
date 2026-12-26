@@ -2,22 +2,22 @@
 // its three caption buttons over the right end.
 import { useEffect, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
-import { FileText, House, Plus, X } from 'lucide-react';
+import { FileText, House, Plus, Table, X } from 'lucide-react';
 import { t } from '../strings/index.ts';
 import { closeTab, HOME, newTab, switchTab, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
 import type { Tab } from '../state/app.ts';
 import { BrandIcon } from './BrandMark.tsx';
 
-function useTabTitle(tab: Tab): { title: string; icon: string | null } {
+function useTabTitle(tab: Tab): { title: string; icon: string | null; isDatabase?: boolean } {
   const label = usePageLabel(tab.place !== null && tab.place !== HOME ? tab.place : '');
   if (tab.place === HOME) return { title: t.desktop.tabs.home, icon: null };
   if (tab.place === null) return { title: t.desktop.tabs.empty, icon: null };
   if (label !== undefined && !label.exists) return { title: t.desktop.tabs.gone, icon: null };
-  return { title: label === undefined ? '' : label.title === '' ? UNTITLED : label.title, icon: label?.iconEmoji ?? null };
+  return { title: label === undefined ? '' : label.title === '' ? UNTITLED : label.title, icon: label?.iconEmoji ?? null, isDatabase: label?.isDatabase };
 }
 
 function TabItem({ tab, index, count, active }: { tab: Tab; index: number; count: number; active: boolean }) {
-  const { title, icon } = useTabTitle(tab);
+  const { title, icon, isDatabase } = useTabTitle(tab);
   const ref = useRef<HTMLButtonElement>(null);
   const d = t.desktop.tabs;
 
@@ -68,7 +68,7 @@ function TabItem({ tab, index, count, active }: { tab: Tab; index: number; count
         onKeyDown={onKeyDown}
       >
         <span aria-hidden="true" className="inline-flex w-4 shrink-0 justify-center">
-          {tab.place === HOME ? <House size={14} strokeWidth={1.75} /> : (icon ?? <FileText size={14} strokeWidth={1.75} />)}
+          {tab.place === HOME ? <House size={14} strokeWidth={1.75} /> : (icon ?? (isDatabase ? <Table size={14} strokeWidth={1.75} /> : <FileText size={14} strokeWidth={1.75} />))}
         </span>
         <span className="min-w-0 flex-1 truncate" data-testid="tab-title">
           {title}

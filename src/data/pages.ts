@@ -91,23 +91,37 @@ function lastTopBlockPosition(ctx: Ctx, pageId: string): string | null {
   return row ? row.position : null;
 }
 
-function insertChildBlock(ctx: Ctx, parentPageId: string, subPageId: string, position: string): string {
+function insertChildBlock(
+  ctx: Ctx,
+  parentPageId: string,
+  subPageId: string,
+  position: string,
+  opts: { type?: 'child_page' | 'child_database'; parentBlockId?: string | null } = {},
+): string {
   const id = uuidv7();
   const now = iso(ctx);
   ctx.db
     .prepare(
       `insert into blocks (id, page_id, parent_block_id, type, props, content, plain_text, ref_page_id, position, created_at, updated_at)
-       values (?, ?, null, 'child_page', '{}', '[]', '', ?, ?, ?, ?)`,
+       values (?, ?, ?, ?, '{}', '[]', '', ?, ?, ?, ?)`,
     )
-    .run(id, parentPageId, subPageId, position, now, now);
+    .run(id, parentPageId, opts.parentBlockId ?? null, opts.type ?? 'child_page', subPageId, position, now, now);
   return id;
 }
 
 /** The sub-page block of a page, wherever it lives. */
-export function findChildBlock(ctx: Ctx, subPageId: string): { id: string; page_id: string; position: string } | undefined {
+export function findChildBlock(ctx: Ctx, subPageId: string): { id: string; page_id: string; position: string; type: string; parent_block_id: string | null } | undefined {
   return ctx.db
-    .prepare("select id, page_id, position from blocks where type in ('child_page', 'child_database') and ref_page_id = ? order by seq limit 1")
-    .get<{ id: string; page_id: string; position: string }>(subPageId);
+    .prepare("select id, page_id, position, type, parent_block_id from blocks where type in ('child_page', 'child_database') and ref_page_id = ? order by seq limit 1")
+    .get<{ id: string; page_id: string; position: string; type: string; parent_block_id: string | null }>(subPageId);
+}
+
+/** A position right after a block, among the blocks beside it. */
+function positionAfterBlock(ctx: Ctx, block: { page_id: string; position: string; parent_block_id: string | null }): string {
+  const next = ctx.db
+    .prepare('select position from blocks where page_id = ? and parent_block_id is ? and position > ? order by position, id limit 1')
+    .get<{ position: string }>(block.page_id, block.parent_block_id ?? null, block.position);
+  return keyBetween(block.position, next ? next.position : null);
 }
 
 function pushBody(changes: Changes, pageId: string, revision: number, blockId: string): void {
@@ -127,7 +141,11 @@ function checkPosition(position: unknown): string {
 
 // ---------- PagesApi ----------
 
-export function createPage(ctx: Ctx, input: { parentId: string | null; position?: string; title?: string }): { page: Page; changes: Changes } {
+/** `afterBlockId`: the block of the parent the new page's line goes after (the slash menu). Absent: at the end. */
+export function createPage(
+  ctx: Ctx,
+  input: { parentId: string | null; position?: string; title?: string; afterBlockId?: string | null },
+): { page: Page; changes: Changes } {
   return tx(ctx.db, () => {
     const parentId = input.parentId ?? null;
     if (parentId !== null) {
@@ -146,7 +164,14 @@ export function createPage(ctx: Ctx, input: { parentId: string | null; position?
     const changes = emptyChanges();
     changes.pages.push(id);
     if (parentId !== null) {
-      const blockId = insertChildBlock(ctx, parentId, id, keyBetween(lastTopBlockPosition(ctx, parentId), null));
+      const after = input.afterBlockId
+        ? ctx.db
+            .prepare('select page_id, position, parent_block_id from blocks where id = ? and page_id = ?')
+            .get<{ page_id: string; position: string; parent_block_id: string | null }>(input.afterBlockId, parentId)
+        : undefined;
+      const blockId = after
+        ? insertChildBlock(ctx, parentId, id, positionAfterBlock(ctx, after), { parentBlockId: after.parent_block_id })
+        : insertChildBlock(ctx, parentId, id, keyBetween(lastTopBlockPosition(ctx, parentId), null));
       pushBody(changes, parentId, bumpRevision(ctx, parentId), blockId);
     }
     return { page: rowToPage(getRow(ctx, id)), changes };
@@ -297,19 +322,69 @@ export function movePage(ctx: Ctx, input: { pageId: string; newParentId: string 
   });
 }
 
+/**
+ * Copies the database part of a page: its settings, data sources, properties (the deleted ones in
+ * the bin too) and views. Every id inside is new; `ids` collects old id -> new id so the rows'
+ * values and the views' filters, sorts and columns follow. The copied page must still be empty.
+ */
+function copyDatabase(ctx: Ctx, oldPageId: string, newPageId: string, ids: Map<string, string>, now: string): void {
+  const db = ctx.db.prepare('select * from databases where page_id = ?').get<Row>(oldPageId);
+  if (!db) return;
+  ctx.db
+    .prepare('insert into databases (page_id, is_inline, description, is_locked, created_at, updated_at) values (?, ?, ?, ?, ?, ?)')
+    .run(newPageId, db.is_inline, db.description, db.is_locked, now, now);
+  for (const s of ctx.db.prepare('select * from data_sources where database_id = ? order by seq').all<Row>(oldPageId)) {
+    const sourceId = uuidv7();
+    ids.set(s.id, sourceId);
+    ctx.db
+      .prepare('insert into data_sources (id, database_id, title, position, created_at, updated_at) values (?, ?, ?, ?, ?, ?)')
+      .run(sourceId, newPageId, s.title, s.position, now, now);
+    for (const p of ctx.db.prepare('select * from properties where data_source_id = ? order by seq').all<Row>(s.id)) {
+      const propertyId = uuidv7();
+      ids.set(p.id, propertyId);
+      ctx.db
+        .prepare(
+          `insert into properties (id, data_source_id, name, type, config, description, position, deleted_at, created_at, updated_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(propertyId, sourceId, p.name, p.type, p.config, p.description, p.position, p.deleted_at ?? null, now, now);
+    }
+  }
+  for (const v of ctx.db.prepare('select * from views where database_id = ? order by seq').all<Row>(oldPageId)) {
+    ctx.db
+      .prepare('insert into views (id, database_id, data_source_id, name, layout, position, config, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(uuidv7(), newPageId, ids.get(v.data_source_id) ?? v.data_source_id, v.name, v.layout, v.position, withNewIds(v.config, ids), now, now);
+  }
+}
+
+/** Swaps every old id in a piece of stored JSON for its copy's id (ids are unique, so text is safe to swap). */
+function withNewIds(json: string, ids: ReadonlyMap<string, string>): string {
+  return json.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (id) => ids.get(id) ?? id);
+}
+
+/** Copies a row's values. A row copied inside its own database gets its own next ID number. */
+function copyRowValues(ctx: Ctx, orig: Row, newPageId: string, ids: ReadonlyMap<string, string>, now: string): void {
+  const sameDatabase = !ids.has(orig.data_source_id);
+  const values = ctx.db
+    .prepare('select v.property_id, v.value, p.type, p.config from property_values v join properties p on p.id = v.property_id where v.page_id = ?')
+    .all<Row>(orig.id);
+  const insert = ctx.db.prepare('insert into property_values (page_id, property_id, value, updated_at) values (?, ?, ?, ?)');
+  for (const v of values) {
+    if (sameDatabase && v.type === 'unique_id') {
+      const config = JSON.parse(v.config) as { next?: number };
+      const next = Number(config.next ?? 1);
+      insert.run(newPageId, v.property_id, JSON.stringify(next), now);
+      ctx.db.prepare('update properties set config = ?, updated_at = ? where id = ?').run(JSON.stringify({ ...config, next: next + 1 }), now, v.property_id);
+    } else {
+      insert.run(newPageId, ids.get(v.property_id) ?? v.property_id, v.value, now);
+    }
+  }
+}
+
 export function duplicatePage(ctx: Ctx, pageId: string): { page: Page; changes: Changes } {
   return tx(ctx.db, () => {
     const orig = getRow(ctx, pageId);
     if (orig.trashed_at !== null) fail('in_trash', 'That page is in the trash.', { pageId });
-    // D0: copying databases (their properties, views and row values) is not built yet; refuse
-    // rather than make a half copy whose rows would lose their values.
-    const holdsDatabase = ctx.db
-      .prepare(
-        `with recursive sub(id) as (select ? union all select p.id from pages p join sub on p.parent_id = sub.id)
-         select 1 as x from pages p join sub on sub.id = p.id where p.kind = 'database' or p.data_source_id is not null limit 1`,
-      )
-      .get(pageId);
-    if (holdsDatabase) fail('invalid', 'Pages that hold a database, and database rows, cannot be duplicated yet.', { pageId });
     const now = iso(ctx);
 
     // 1. the pages to copy: the page and its sub-pages that are not in the trash, parents first
@@ -326,14 +401,17 @@ export function duplicatePage(ctx: Ctx, pageId: string): { page: Page; changes: 
     const topPosition = keyBetween(orig.position, next ? next.position : null);
 
     const insPage = ctx.db.prepare(
-      `insert into pages (id, parent_id, title, icon_emoji, icon_file_id, cover_file_id, position, font, small_text, full_width, is_locked, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `insert into pages (id, parent_id, data_source_id, title, icon_emoji, icon_file_id, cover_file_id, position, font, small_text, full_width, is_locked, created_at, updated_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
+    const ids = new Map<string, string>(); // data sources and properties of the copied databases
+    const databases: string[] = [];
     for (const r of rows) {
       const isTop = r.id === orig.id;
       insPage.run(
         pageMap.get(r.id)!,
         isTop ? (orig.parent_id ?? null) : pageMap.get(r.parent_id)!,
+        r.data_source_id == null ? null : (ids.get(r.data_source_id) ?? r.data_source_id),
         isTop ? `${r.title} (copy)` : r.title,
         r.icon_emoji ?? null,
         r.icon_file_id ?? null,
@@ -346,14 +424,22 @@ export function duplicatePage(ctx: Ctx, pageId: string): { page: Page; changes: 
         now,
         now,
       );
+      // parents come first, so a database is copied before its rows
+      if (r.kind === 'database') {
+        copyDatabase(ctx, r.id, pageMap.get(r.id)!, ids, now);
+        databases.push(pageMap.get(r.id)!);
+      }
+      if (r.data_source_id != null) copyRowValues(ctx, r, pageMap.get(r.id)!, ids, now);
     }
+    if (orig.data_source_id != null) databases.push(orig.parent_id);
 
     // 2. blocks of every copied page
     const blockMap = new Map<string, string>();
     const blocks: Row[] = [];
+    const isChild = (type: string): boolean => type === 'child_page' || type === 'child_database';
     for (const r of rows) {
       for (const b of ctx.db.prepare('select * from blocks where page_id = ? order by seq').all<Row>(r.id)) {
-        if (b.type === 'child_page' && !(b.ref_page_id != null && pageMap.has(b.ref_page_id))) continue; // trashed or missing sub-page
+        if (isChild(b.type) && !(b.ref_page_id != null && pageMap.has(b.ref_page_id))) continue; // trashed or missing sub-page
         blocks.push(b);
         blockMap.set(b.id, uuidv7());
       }
@@ -377,7 +463,7 @@ export function duplicatePage(ctx: Ctx, pageId: string): { page: Page; changes: 
         b.props,
         b.content,
         b.plain_text,
-        b.type === 'child_page' ? pageMap.get(b.ref_page_id)! : (b.ref_page_id ?? null),
+        isChild(b.type) ? pageMap.get(b.ref_page_id)! : (b.ref_page_id ?? null),
         b.position,
         now,
         now,
@@ -400,18 +486,15 @@ export function duplicatePage(ctx: Ctx, pageId: string): { page: Page; changes: 
     const newId = pageMap.get(orig.id)!;
     const changes = emptyChanges();
     changes.pages.push(...rows.map((r) => pageMap.get(r.id)!));
-    if (orig.parent_id != null) {
+    changes.databases = databases;
+    // a database row shows in its database's views, not as a line on a page
+    if (orig.parent_id != null && orig.data_source_id == null) {
       const origBlock = findChildBlock(ctx, orig.id);
-      let blockPos: string;
-      if (origBlock && origBlock.page_id === orig.parent_id) {
-        const nb = ctx.db
-          .prepare('select position from blocks where page_id = ? and parent_block_id is null and position > ? order by position, id limit 1')
-          .get<{ position: string }>(orig.parent_id, origBlock.position);
-        blockPos = keyBetween(origBlock.position, nb ? nb.position : null);
-      } else {
-        blockPos = keyBetween(lastTopBlockPosition(ctx, orig.parent_id), null);
-      }
-      const blockId = insertChildBlock(ctx, orig.parent_id, newId, blockPos);
+      const beside = origBlock && origBlock.page_id === orig.parent_id ? origBlock : undefined;
+      const type = beside?.type === 'child_database' ? 'child_database' : 'child_page';
+      const blockId = beside
+        ? insertChildBlock(ctx, orig.parent_id, newId, positionAfterBlock(ctx, beside), { type, parentBlockId: beside.parent_block_id })
+        : insertChildBlock(ctx, orig.parent_id, newId, keyBetween(lastTopBlockPosition(ctx, orig.parent_id), null));
       pushBody(changes, orig.parent_id, bumpRevision(ctx, orig.parent_id), blockId);
     }
     return { page: rowToPage(getRow(ctx, newId)), changes };

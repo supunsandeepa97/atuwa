@@ -29,6 +29,7 @@ import {
 } from './media.ts';
 import type { BookmarkPreview, WindowIdentity } from '../shared/api.ts';
 import { backupNow, listBackups } from '../data/backup.ts';
+import { startProblem } from './startProblem.ts';
 import { getSession, removeWindow, saveWindow } from '../data/session.ts';
 import { getSetting, setSetting } from '../data/settings.ts';
 import { restoreBackup, restoreFromFile } from './restore.ts';
@@ -135,6 +136,25 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(start).catch((err: unknown) => {
     console.error('[notesapp] failed to start', err);
+    try {
+      const problem = startProblem(err, dataDir);
+      const picked = dialog.showMessageBoxSync({
+        type: 'error',
+        title: 'Atuwa',
+        message: problem.message,
+        detail: problem.detail,
+        buttons: ['Close', 'Open the notes folder'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (picked === 1) {
+        void shell.openPath(dataDir).finally(() => app.exit(1));
+        return;
+      }
+    } catch {
+      // no window system to show it on
+    }
     app.exit(1);
   });
 }
@@ -434,7 +454,7 @@ function start(): void {
       return { path, name: basename(path) };
     },
     newestLocalBackup: () => {
-      const b = listBackups(ctx)[0];
+      const b = listBackups(ctx).find((x) => !x.beforeUpdate);
       return b ? { path: b.path, name: b.name } : null;
     },
     restoreFile: (path) => {

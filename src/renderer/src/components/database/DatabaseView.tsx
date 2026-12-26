@@ -25,9 +25,9 @@ export function DatabaseView({ databaseId, mode, readOnly = false }: DatabaseVie
   if (state.kind === 'loading') return <div className="h-24" aria-busy="true" data-testid="db-loading" />;
   if (state.kind === 'error') {
     return (
-      <p role="alert" className="py-2 text-sm text-danger" data-testid="db-error">
+      <div role="alert" className="py-2 text-sm text-danger" data-testid="db-error">
         {d.loadFailed} {state.message}
-      </p>
+      </div>
     );
   }
   return <LoadedDatabase bundle={state.value} version={version} mode={mode} readOnly={readOnly || state.value.database.trashedAt !== null} />;
@@ -127,9 +127,9 @@ function LoadedDatabase({ bundle, version, mode, readOnly }: { bundle: DatabaseB
         onUnpin={() => setPinnedRow(null)}
       />
       {result ? (
-        <p className="px-1 pt-1 text-xs text-faint" data-testid="db-count">
+        <div className="px-1 pt-1 text-xs text-faint" data-testid="db-count">
           {d.rowsCount(result.rows.length, result.total)}
-        </p>
+        </div>
       ) : null}
     </section>
   );

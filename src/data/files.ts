@@ -31,7 +31,17 @@ export function importFile(ctx: Ctx, input: { bytes: Uint8Array; name: string; m
   const dataDir = needDataDir(ctx);
   const sha256 = createHash('sha256').update(input.bytes).digest('hex');
   const existing = ctx.db.prepare('select * from files where sha256 = ? order by seq limit 1').get<Row>(sha256);
-  if (existing) return toFile(existing);
+  if (existing) {
+    // The same bytes are stored already. If that file went missing on disk, put it back, and
+    // count it as new so the clean-up does not take it before the block using it is saved.
+    const kept = filePath(ctx, existing.id);
+    if (!existsSync(kept)) {
+      mkdirSync(dirname(kept), { recursive: true });
+      writeFileSync(kept, input.bytes);
+    }
+    ctx.db.prepare('update files set created_at = ? where id = ?').run(iso(ctx), existing.id);
+    return toFile(existing);
+  }
 
   const id = uuidv7();
   // The LAST two hex characters are random; the first two are the timestamp and never vary,

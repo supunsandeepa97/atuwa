@@ -16,12 +16,15 @@ function stamp(d: Date): string {
   return `${p(d.getUTCFullYear(), 4)}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`;
 }
 
+/** Copies made once before an update changed the notes file. Listed for restoring, never rotated out. */
+const MIGRATION_NAME = /^notes-before-migration-\d{3}-(\d{8})-(\d{6})(?:-(\d+))?\.db$/;
+
 /** Backup files in the folder, oldest first. Sorted by time stamp, then by the -2, -3 counter. */
-function scan(backups: string): { name: string; ts: string; n: number }[] {
+function scan(backups: string, pattern: RegExp = NAME): { name: string; ts: string; n: number }[] {
   if (!existsSync(backups)) return [];
   const out: { name: string; ts: string; n: number }[] = [];
   for (const name of readdirSync(backups)) {
-    const m = NAME.exec(name);
+    const m = pattern.exec(name);
     if (m) out.push({ name, ts: `${m[1]}-${m[2]}`, n: m[3] ? Number(m[3]) : 1 });
   }
   return out.sort((a, b) => (a.ts !== b.ts ? (a.ts < b.ts ? -1 : 1) : a.n - b.n));
@@ -68,14 +71,16 @@ export function backupNow(ctx: Ctx, keep = 14): { path: string; removed: number 
   return { path: target, removed };
 }
 
-export function listBackups(ctx: Ctx): { path: string; name: string; sizeBytes: number; createdAt: string }[] {
+export function listBackups(ctx: Ctx): { path: string; name: string; sizeBytes: number; createdAt: string; beforeUpdate: boolean }[] {
   const backups = join(needDataDir(ctx), 'backups');
-  return scan(backups)
-    .reverse()
+  const daily = scan(backups).map((b) => ({ ...b, beforeUpdate: false }));
+  const updates = scan(backups, MIGRATION_NAME).map((b) => ({ ...b, beforeUpdate: true }));
+  return [...daily, ...updates]
+    .sort((a, b) => (a.ts !== b.ts ? (a.ts < b.ts ? 1 : -1) : b.n - a.n))
     .map((b) => {
       const p = join(backups, b.name);
       const d = b.ts;
       const createdAt = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${d.slice(9, 11)}:${d.slice(11, 13)}:${d.slice(13, 15)}.000Z`;
-      return { path: p, name: b.name, sizeBytes: statSync(p).size, createdAt };
+      return { path: p, name: b.name, sizeBytes: statSync(p).size, createdAt, beforeUpdate: b.beforeUpdate };
     });
 }

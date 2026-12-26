@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { DndContext, MeasuringStrategy, pointerWithin, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
-import type { DragEndEvent, DragMoveEvent, DragStartEvent } from '@dnd-kit/core';
+import type { DragEndEvent, DragMoveEvent, DragOverEvent, DragStartEvent } from '@dnd-kit/core';
 import { ChevronRight, ChevronsLeft, FileText, House, Table, MoreHorizontal, Plus, Search, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import type { PageSummary } from '../../../data/types.ts';
 import { call } from '../lib/bridge.ts';
-import { copyPageLink, createInside, duplicatePage, moveAmongSiblings, movePageTo, toggleFavourite, trashPage } from '../lib/pageActions.ts';
+import { copyPageLink, createInside, createRowIn, duplicatePage, moveAmongSiblings, movePageTo, toggleFavourite, trashPage } from '../lib/pageActions.ts';
 import { t } from '../strings/index.ts';
 import {
   openHome,
@@ -188,6 +188,9 @@ export function Sidebar() {
       await createInside(parentId);
     });
 
+  /** "+" on a row: a page inside a page, a row in a database. */
+  const addInside = (page: PageSummary) => (page.kind === 'database' ? act(() => createRowIn(page.id)) : createPage(page.id));
+
   /** Is `id` the dragged page or inside it? (only rows on screen can be targets) */
   const isInside = (id: string, ancestor: string): boolean => {
     let cur: string | null = id;
@@ -238,7 +241,7 @@ export function Sidebar() {
         }),
       },
       { kind: 'separator' },
-      { kind: 'action', id: 'add', label: m.addInside, onRun: () => void createPage(page.id) },
+      { kind: 'action', id: 'add', label: page.kind === 'database' ? m.addRow : m.addInside, onRun: () => void addInside(page) },
       { kind: 'action', id: 'rename', label: m.rename, shortcut: 'F2', onRun: () => setRenaming(page.id) },
       {
         kind: 'action',
@@ -362,29 +365,33 @@ export function Sidebar() {
     setMenu(null);
   };
 
-  const onDragMove = (e: DragMoveEvent) => {
+  /** Where a drop would land, worked out from the event itself. */
+  const dropFor = (e: DragMoveEvent | DragOverEvent | DragEndEvent): { id: string; zone: Zone; refused: boolean } | null => {
     const over = e.over;
     const start = e.activatorEvent as PointerEvent;
-    if (!over || typeof start.clientY !== 'number') {
-      setDrop(null);
-      return;
-    }
+    if (!over || typeof start.clientY !== 'number') return null;
     const id = String(over.id);
     const y = start.clientY + e.delta.y;
     const { top, height } = over.rect;
     const zone: Zone = y < top + height * 0.28 ? 'before' : y > top + height * 0.72 ? 'after' : 'inside';
-    const refused = isInside(id, String(e.active.id));
-    setDrop((prev) => (prev && prev.id === id && prev.zone === zone && prev.refused === refused ? prev : { id, zone, refused }));
+    const intoDatabase = zone === 'inside' && byId.get(id)?.page.kind === 'database';
+    return { id, zone, refused: intoDatabase || isInside(id, String(e.active.id)) };
+  };
+
+  const onDragMove = (e: DragMoveEvent | DragOverEvent) => {
+    const at = dropFor(e);
+    setDrop((prev) => (prev && at && prev.id === at.id && prev.zone === at.zone && prev.refused === at.refused ? prev : at));
   };
 
   const onDragEnd = (e: DragEndEvent) => {
-    const target = drop;
+    // from this event, not from the last move seen: a quick drop can come before that is drawn
+    const target = dropFor(e);
     const moving = String(e.active.id);
     setDragId(null);
     setDrop(null);
     if (!target || !e.over) return;
     if (target.refused) {
-      if (target.id !== moving) setError(s.insideItself);
+      if (target.id !== moving) setError(isInside(target.id, moving) ? s.insideItself : s.notInDatabase);
       return;
     }
     const over = byId.get(target.id)?.page;
@@ -528,6 +535,7 @@ export function Sidebar() {
             measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
             onDragStart={onDragStart}
             onDragMove={onDragMove}
+            onDragOver={onDragMove}
             onDragEnd={onDragEnd}
             onDragCancel={() => {
               setDragId(null);
@@ -572,7 +580,7 @@ export function Sidebar() {
                     onFocus={() => setFocusedId(item.row.page.id)}
                     onKeyDown={(e) => onRowKeyDown(e, index)}
                     onToggle={() => (expanded.has(item.row.page.id) ? collapse(item.row.page.id) : expand(item.row.page.id))}
-                    onAdd={() => void createPage(item.row.page.id)}
+                    onAdd={() => void addInside(item.row.page)}
                     onMenu={(anchor) => setMenu({ page: item.row.page, anchor })}
                     onRenameDone={(v) => finishRename(item.row.page, v)}
                   />
@@ -781,7 +789,7 @@ function TreeRow({ row, active, isOpen, tabStop, renaming, dragging, drop, onFoc
         type="button"
         data-testid="tree-add-child"
         tabIndex={-1}
-        aria-label={s.addChild(label)}
+        aria-label={page.kind === 'database' ? s.addRow(label) : s.addChild(label)}
         className="flex h-(--tk-hit-target-min) w-(--tk-hit-target-min) shrink-0 items-center justify-center rounded-sm opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-surface-active focus-visible:opacity-100"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {

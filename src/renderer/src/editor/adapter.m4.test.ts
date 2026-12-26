@@ -15,6 +15,7 @@ function row(id: string, type: Block['type'], props: Record<string, unknown>, po
 
 const rows: Block[] = [
   row('i', 'image', { fileId: FILE, name: 'a.png', size: 120, caption: 'A cat', width: 320, align: 'center', alt: 'A grey cat' }, 'a0'),
+  row('v', 'video', { fileId: FILE, name: 'clip.mp4', size: 900, caption: 'Clip', width: 0, align: 'left', alt: '' }, 'a1'),
   row('s', 'audio', { fileId: FILE, name: 'tone.wav', size: 800, caption: 'Tone' }, 'a2'),
   row('f', 'file', { fileId: FILE, name: 'notes.txt', size: 12, caption: '' }, 'a3'),
   row('d', 'pdf', { fileId: FILE, name: 'paper.pdf', size: 4000, caption: '' }, 'a4'),
@@ -23,16 +24,13 @@ const rows: Block[] = [
 ];
 
 test('every M4 block type is switched on in the type map', () => {
-  for (const type of ['image', 'audio', 'file', 'pdf', 'bookmark', 'linkToPage']) assert.ok(EDITOR_BLOCK_TYPES.includes(type), type);
-  // video is switched off (M4): a stored video block is left out of the editor, never saved over
-  assert.ok(!EDITOR_BLOCK_TYPES.includes('video'));
-  assert.deepEqual(toEditorBlocks([row('v', 'video', { fileId: FILE }, 'a0')]).skipped, ['v']);
+  for (const type of ['image', 'video', 'audio', 'file', 'pdf', 'bookmark', 'linkToPage']) assert.ok(EDITOR_BLOCK_TYPES.includes(type), type);
 });
 
 test('media, bookmark and link-to-page blocks round-trip with the same fingerprint', () => {
   const editor = toEditorBlocks(rows);
   assert.deepEqual(editor.skipped, []);
-  assert.deepEqual(editor.blocks.map((b) => b.type), ['image', 'audio', 'file', 'pdf', 'bookmark', 'linkToPage']);
+  assert.deepEqual(editor.blocks.map((b) => b.type), ['image', 'video', 'audio', 'file', 'pdf', 'bookmark', 'linkToPage']);
   const known = new Map(rows.map((r) => [r.id, r.position]));
   const back = toBlockInputs(editor.blocks, known);
   assert.equal(back.length, rows.length);

@@ -6,10 +6,10 @@ import { createReactBlockSpec, createReactInlineContentSpec, useEditorChange } f
 import { ColumnBlock, ColumnListBlock } from '@blocknote/xl-multi-column';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
-import { FileText } from 'lucide-react';
+import { FileText, Table } from 'lucide-react';
 import { labelOf, openInNewTab, openPage, UNTITLED, usePageLabel } from '../state/app.ts';
 import { t } from '../strings/index.ts';
-import { audioBlock, bookmarkBlock, fileBlock, imageBlock, linkToPageBlock, pdfBlock } from './media.tsx';
+import { audioBlock, bookmarkBlock, fileBlock, imageBlock, linkToPageBlock, pdfBlock, videoBlock } from './media.tsx';
 import { DatabaseView } from '../components/database/DatabaseView.tsx';
 
 function PageName({ pageId }: { pageId: string }) {
@@ -26,7 +26,7 @@ function PageName({ pageId }: { pageId: string }) {
   return (
     <>
       <span aria-hidden="true" className="inline-flex w-5 shrink-0 justify-center">
-        {label?.iconEmoji ?? <FileText size={16} strokeWidth={1.75} />}
+        {label?.iconEmoji ?? (label?.isDatabase ? <Table size={16} strokeWidth={1.75} /> : <FileText size={16} strokeWidth={1.75} />)}
       </span>
       <span className={title === '' ? 'text-faint' : undefined}>{title === '' ? UNTITLED : title}</span>
     </>
@@ -330,7 +330,7 @@ function headingsOf(blocks: readonly { id: string; type: string; props: Record<s
 function TableOfContents({ editor }: { editor: Parameters<Parameters<typeof useEditorChange>[0]>[0] }) {
   const [list, setList] = useState<Heading[]>(() => headingsOf(editor.document as never));
   useEditorChange(() => setList(headingsOf(editor.document as never)), editor);
-  if (list.length === 0) return <p className="py-1 text-sm text-faint" contentEditable={false}>{t.editor.toc.empty}</p>;
+  if (list.length === 0) return <div className="py-1 text-sm text-faint" contentEditable={false}>{t.editor.toc.empty}</div>;
   return (
     <nav aria-label={t.editor.toc.label} contentEditable={false} data-testid="toc" className="w-full py-1">
       {list.map((h) => (
@@ -410,7 +410,7 @@ export const schema = BlockNoteSchema.create({
     // so `file` (accepts everything) comes before the specific ones.
     file: fileBlock(),
     image: imageBlock(),
-    // video: switched off in M4 (in the test the player did not load a recorded WebM; cause not found; see build-log)
+    video: videoBlock(),
     audio: audioBlock(),
     pdf: pdfBlock(),
     bookmark: bookmarkBlock(),

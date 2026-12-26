@@ -236,10 +236,9 @@ test('picture, file, PDF and sound blocks: slash menu, paste and drop, tools, re
   });
   expect(played).toBeGreaterThan(0);
 
-  // a video file: the video block is switched off (see build-log), so it becomes a file card
+  // bytes that only claim to be a video: the video block says so (real clips: e2e/fixes.spec.ts)
   await dropFile(page, 'clip.mp4', 'video/mp4', Buffer.from('not really a video, only bytes'));
-  await expect(page.getByTestId('file-block')).toHaveCount(3);
-  await expect(page.getByTestId('file-block').nth(2).getByTestId('file-name')).toHaveText('clip.mp4');
+  await expect(page.getByTestId('media-broken')).toContainText('clip.mp4 cannot be played here.');
 
   // open with the system's app: by stored id only; a script is refused
   await page.getByTestId('file-block').first().getByTestId('file-open').click();
@@ -279,10 +278,10 @@ test('picture, file, PDF and sound blocks: slash menu, paste and drop, tools, re
   const rows = readDb<{ id: string; type: string; props: string }>(dataDir, 'select id, type, props from blocks where page_id = ?', pageId);
   const byType = (type: string) => rows.filter((r) => r.type === type).map((r) => JSON.parse(r.props) as Record<string, unknown>);
   expect(byType('image')).toHaveLength(2);
-  expect(byType('file')).toHaveLength(3);
+  expect(byType('file')).toHaveLength(2);
   expect(byType('pdf')).toHaveLength(1);
   expect(byType('audio')).toHaveLength(1);
-  expect(byType('video')).toHaveLength(0);
+  expect(byType('video')).toHaveLength(1);
   const red = byType('image').find((p) => p.name === 'red square.png')!;
   expect(red.caption).toBe('A red square');
   expect(red.align).toBe('center');
@@ -290,7 +289,7 @@ test('picture, file, PDF and sound blocks: slash menu, paste and drop, tools, re
   expect(red.width as number).toBeGreaterThan(0);
   expect(red.width as number).toBeLessThan(120);
   const tied = readDb<{ n: number }>(dataDir, 'select count(*) as n from block_files bf join blocks b on b.id = bf.block_id where b.page_id = ?', pageId)[0]!.n;
-  expect(tied).toBe(7); // 2 pictures, 3 files, 1 PDF, 1 sound
+  expect(tied).toBe(7); // 2 pictures, 2 files, 1 video, 1 PDF, 1 sound
 
   // --- restart: everything comes back ---
   run = await launch(dataDir);

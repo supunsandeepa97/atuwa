@@ -24,6 +24,7 @@ export const shellEn = {
     noPagesInside: 'No pages inside',
     collapse: (label: string) => `Collapse ${label}`,
     expand: (label: string) => `Expand ${label}`,
+    addRow: (label: string) => `Add a row to ${label}`,
     addChild: (label: string) => `Add a page inside ${label}`,
     home: 'Home',
     favouritesHeading: 'Favourites',
@@ -37,6 +38,7 @@ export const shellEn = {
     moved: (title: string, parent: string | null) => (parent === null ? `Moved ${title} to the top level` : `Moved ${title} under ${parent}`),
     movedOrder: (title: string) => `Moved ${title}`,
     insideItself: 'A page cannot go inside itself.',
+    notInDatabase: 'A database holds rows, not pages. Drop the page above or below it.',
     trashed: (title: string) => `${title} went to the trash`,
     linkCopied: 'Link copied',
     dnd: {
@@ -50,6 +52,7 @@ export const shellEn = {
   rowMenu: {
     label: 'Page actions',
     addInside: 'Add a page inside',
+    addRow: 'Add a row',
     rename: 'Rename',
     favouriteOn: 'Add to favourites',
     favouriteOff: 'Remove from favourites',
