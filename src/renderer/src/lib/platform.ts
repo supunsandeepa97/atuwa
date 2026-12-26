@@ -25,6 +25,7 @@ export function keys(shortcut: string, mac: boolean = isMac): string {
   if (shortcut === 'Alt+Left') return '⌘[';
   if (shortcut === 'Alt+Right') return '⌘]';
   const parts = shortcut.split('+');
-  const last = parts.pop() ?? '';
+  const word = parts.pop() ?? '';
+  const last = word === 'plus' ? '+' : word === 'minus' ? '−' : word;
   return ['Alt', 'Shift', 'Ctrl'].filter((k) => parts.includes(k)).map((k) => MAC_KEYS[k]).join('') + last;
 }

@@ -181,12 +181,14 @@ test('picture, file, PDF and sound blocks: slash menu, paste and drop, tools, re
 
   // resize by dragging the handle on the right edge
   await image.getByTestId('image-element').hover({ force: true, position: { x: 4, y: 4 } });
+  await image.getByTestId('media-resize').hover(); // waits until it no longer moves
   const handle = await image.getByTestId('media-resize').boundingBox();
   expect(handle).not.toBeNull();
   await page.mouse.move(handle!.x + handle!.width / 2, handle!.y + handle!.height / 2);
   await page.mouse.down();
   await page.mouse.move(handle!.x - 300, handle!.y + handle!.height / 2, { steps: 6 });
   await page.mouse.up();
+  await expect(image.getByTestId('media-resize')).toHaveAttribute('aria-valuenow', '64'); // the smallest width
 
   // full screen, closed with Escape
   await image.getByTestId('image-element').hover({ force: true, position: { x: 4, y: 4 } });

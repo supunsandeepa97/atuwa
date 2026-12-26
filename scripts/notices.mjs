@@ -8,7 +8,8 @@ const OUT = 'THIRD-PARTY-NOTICES.txt';
 const listed = execSync('npm ls --omit=dev --all --parseable', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
   .trim().split(/\r?\n/).slice(1);
 // Development packages whose own code or CSS is written into the build.
-const dirs = [...new Set([...listed, join('node_modules', 'tailwindcss')])];
+// TypeScript's compiler is a different package on each system and is not in the app.
+const dirs = [...new Set([...listed, join('node_modules', 'tailwindcss')])].filter((d) => !/@typescript[\\/]typescript-/.test(d));
 
 const seen = new Map();
 for (const dir of dirs) {

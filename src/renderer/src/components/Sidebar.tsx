@@ -184,8 +184,12 @@ export function Sidebar() {
 
   /** After a page was moved: back to its row, unless the person has gone to another row meanwhile. */
   const focusMoved = (id: string) => {
-    const row = document.activeElement?.closest<HTMLElement>('[data-testid="tree-row"]');
-    if (!row || row.dataset.pageId === id) focusRow(id);
+    window.requestAnimationFrame(() => {
+      const row = document.activeElement?.closest<HTMLElement>('[data-testid="tree-row"]');
+      if (row && row.dataset.pageId !== id) return;
+      setFocusedId(id);
+      treeRef.current?.querySelector<HTMLElement>(`[data-page-id="${CSS.escape(id)}"]`)?.focus();
+    });
   };
 
   /** Runs a page action, showing a refusal in the sidebar. */

@@ -124,6 +124,8 @@ jobs:
           test -f ~/.config/Atuwa/notes.db
       - name: 'Fedora: the same with the rpm'
         run: |
+          # Ubuntu, under the container, keeps apps from making a sandbox of their own; Fedora does not
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           docker run --rm --privileged --shm-size=1g -v "$PWD:/work" -w /work fedora:latest bash -c '
             set -e
             dnf install -y -q ./dist/Atuwa-*.rpm xorg-x11-server-Xvfb openbox gnome-keyring dbus-daemon xdotool wmctrl ImageMagick sqlite procps-ng >/dev/null
