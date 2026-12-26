@@ -6,9 +6,12 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { APP_DIR, closeApp, freshDataDir, launch, SHOTS_DIR, start, test } from './launch.ts';
+import electron from 'electron';
+import { APP_DIR, closeApp, freshDataDir, launch, SHOTS_DIR, test } from './launch.ts';
 
 mkdirSync(SHOTS_DIR, { recursive: true });
+/** Outside Electron the package is the path of its program. */
+const electronPath = electron as unknown as string;
 const shot = (name: string): string => join(SHOTS_DIR, name);
 
 /** Reads the app's database file from outside the app (read only), as proof of what is on disk. */
@@ -381,15 +384,16 @@ test('one running copy per data folder, and the window is locked down', async ()
   await expect(page.getByTestId('app')).toHaveAttribute('data-ready', 'true');
 
   // a second start on the same folder gives up at once and leaves the first running
-  const second = await start(dataDir).then(
-    (other) =>
-      new Promise<string>((resolve) => {
-        other.process().once('exit', () => resolve('quit'));
-        if (other.process().exitCode !== null) resolve('quit');
-        setTimeout(() => resolve('still running'), 15_000);
-      }),
-    () => 'quit', // gone before Playwright could even attach
-  );
+  // (a plain process: it is gone before Playwright could attach to it)
+  const env: NodeJS.ProcessEnv = { ...process.env, NOTESAPP_DATA_DIR: dataDir };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const other = spawn(electronPath, [APP_DIR], { cwd: APP_DIR, env, stdio: 'ignore' });
+  const second = await new Promise<string>((resolve) => {
+    other.once('exit', (code) => resolve(code === 0 ? 'quit' : `exit code ${code}`));
+    other.once('error', (err) => resolve(err.message));
+    setTimeout(() => resolve('still running'), 15_000);
+  });
+  if (second === 'still running') other.kill();
   expect(second).toBe('quit');
   expect(await run.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
   expect(await page.evaluate(() => window.notes.invoke('app.info', undefined))).toMatchObject({ ok: true });
