@@ -27,7 +27,7 @@ jobs:
       - run: npx electron-vite build
       # the speed test measures this machine, so it is only run by hand
       - if: runner.os != 'Linux'
-        run: npx playwright test suggest m0 m2-pages hunt3 fixes.spec areas --repeat-each 5 --shard ${{ matrix.shard }}/${{ matrix.of }}
+        run: npx playwright test suggest m0 m1-editing m2-pages hunt3 fixes.spec --repeat-each 5 --shard ${{ matrix.shard }}/${{ matrix.of }}
       # a screen, a window manager and a password store, as a Linux desktop has
       - if: runner.os == 'Linux'
         run: |
@@ -38,7 +38,7 @@ jobs:
           xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c '
             openbox & 
             echo test | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-            XDG_CURRENT_DESKTOP=GNOME npx playwright test suggest m0 m2-pages hunt3 fixes.spec areas --repeat-each 5 --shard ${{ matrix.shard }}/${{ matrix.of }}'
+            XDG_CURRENT_DESKTOP=GNOME npx playwright test suggest m0 m1-editing m2-pages hunt3 fixes.spec --repeat-each 5 --shard ${{ matrix.shard }}/${{ matrix.of }}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with: { name: 'soak-${{ runner.os }}-${{ matrix.shard }}', path: e2e/.results, include-hidden-files: true, if-no-files-found: ignore }

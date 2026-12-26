@@ -36,8 +36,9 @@ test('a quick Enter after "@" or "/" takes the item for the letters typed, not a
   await page.keyboard.press('Enter');
   await page.keyboard.type('Said');
   await expect(page.getByTestId('page-mention')).toHaveCount(2);
+  // a mention is stored as a link, not as text
   await expect.poll(() => readDb<{ plain_text: string; type: string }>(dataDir, 'select type, plain_text from blocks where page_id = ? order by position', pid).filter((b) => b.plain_text !== '').map((b) => `${b.type}: ${b.plain_text}`))
-    .toEqual(['paragraph: See @Child for more', 'paragraph: And @Child ', 'quote: Said']);
+    .toEqual(['paragraph: See  for more', 'paragraph: And  ', 'quote: Said']);
   await saved(page);
   await closeApp(run);
   expect(run.problems).toEqual([]);

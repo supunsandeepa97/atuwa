@@ -28,24 +28,45 @@ export function useSuggest(editor: NotesEditor): Suggest {
     let waiting: string[] = [];
     let timer = 0;
 
-    const wanted = (): string | null => {
+    const open = () => {
       const s = editor.getExtension(suggestionMenu)?.store.state;
-      return s?.show ? s.triggerCharacter + s.query : null;
+      return s?.show ? s : null;
+    };
+    /** The list the letters ask for. The emoji list (":") is the editor's own: it is never waited for. */
+    const wanted = (): string | null => {
+      const s = open();
+      return s && (s.triggerCharacter === '/' || s.triggerCharacter === '@') ? s.triggerCharacter + s.query : null;
     };
 
-    const go = (): void => {
+    const ready = (): boolean => {
+      const want = wanted();
+      return want === null || want === onScreen;
+    };
+
+    /** Plays the keys put aside, up to an Enter that has to wait for the next list. */
+    const go = (gaveUp = false): void => {
       window.clearTimeout(timer);
       const keys = waiting;
       waiting = [];
-      if (keys.length === 0) return;
       try {
         const view = editor._tiptapEditor.view;
-        keys.forEach((key, i) => {
-          // the first Enter is for the list, which listens on the editor itself
-          if (i === 0) view.dom.dispatchEvent(new window.KeyboardEvent('keydown', { key, code: key, keyCode: 13, bubbles: true, cancelable: true }));
+        for (let i = 0; i < keys.length; i += 1) {
+          const key = keys[i]!;
+          if (key === 'Enter' && !ready() && !(gaveUp && i === 0)) {
+            waiting = keys.slice(i);
+            timer = window.setTimeout(() => go(true), GIVE_UP_MS);
+            return;
+          }
+          // the open list listens for Enter on the editor itself
+          if (key === 'Enter' && open() !== null) view.dom.dispatchEvent(new window.KeyboardEvent('keydown', { key, code: key, keyCode: 13, bubbles: true, cancelable: true }));
           else if (key === 'Enter' || key === 'Backspace') editor._tiptapEditor.commands.keyboardShortcut(key);
-          else view.dispatch(view.state.tr.insertText(key));
-        });
+          else {
+            // as typed: a "/" or "@" among them opens its list
+            const { from, to } = view.state.selection;
+            const insert = () => view.state.tr.insertText(key, from, to);
+            if (view.someProp('handleTextInput', (f) => f(view, from, to, key, insert)) !== true) view.dispatch(insert());
+          }
+        }
       } catch {
         // the page was closed meanwhile
       }
@@ -55,9 +76,8 @@ export function useSuggest(editor: NotesEditor): Suggest {
       hold: (e: KeyboardEvent): boolean => {
         if (!e.nativeEvent.isTrusted || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return false;
         if (waiting.length === 0) {
-          const want = wanted();
-          if (e.key !== 'Enter' || e.shiftKey || want === null || want === onScreen) return false;
-          timer = window.setTimeout(go, GIVE_UP_MS);
+          if (e.key !== 'Enter' || e.shiftKey || ready()) return false;
+          timer = window.setTimeout(() => go(true), GIVE_UP_MS);
         } else if (e.key.length !== 1 && e.key !== 'Enter' && e.key !== 'Backspace') return false;
         waiting.push(e.key);
         e.preventDefault();
@@ -69,8 +89,7 @@ export function useSuggest(editor: NotesEditor): Suggest {
         if (waiting.length === 0) return;
         // after the list has hooked itself up to the keys, which it does right after this
         window.setTimeout(() => {
-          const want = wanted();
-          if (want === null || want === onScreen) go();
+          if (waiting.length > 0 && ready()) go();
         }, 0);
       },
     };
