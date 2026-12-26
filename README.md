@@ -33,13 +33,13 @@ Get-FileHash .\Atuwa-Setup-0.1.0.exe
 
 If they match, choose **More info**, then **Run anyway**.
 
-Atuwa doesn't update itself. To update, close it and run the newer installer. Your notes stay where they are.
+Atuwa doesn't update itself. To update, run the newer installer. If Atuwa is open, the installer closes it first. Your notes stay where they are.
 
 ## What it does
 
 **Writing**
 - Headings, lists, to-dos, toggles, quotes, callouts, code, tables, columns, equations and a table of contents
-- Pictures, sound, files and web bookmarks
+- Pictures, video, sound, files and web bookmarks
 - `/` to insert, `@` to link a page or a date
 
 **Organising**
@@ -50,7 +50,7 @@ Atuwa doesn't update itself. To update, close it and run the newer installer. Yo
 
 **Databases**
 - Full-page or inline tables, where every row is a page
-- Text, number, select, multi-select, date and checkbox columns
+- Text, number, select, multi-select, status, date, checkbox, link, email, phone, files, ID, created and edited time columns
 - Sorting, filtering and more than one saved view
 
 **Backups**
@@ -59,12 +59,27 @@ Atuwa doesn't update itself. To update, close it and run the newer installer. Yo
 
 ![An Atuwa database in dark mode](docs/images/database-dark.png)
 
+## Keys worth knowing
+
+| Keys | What they do |
+| --- | --- |
+| `Ctrl+P` | Search every page |
+| `Ctrl+F` | Find on this page |
+| `Ctrl+T`, `Ctrl+W`, `Ctrl+Shift+T` | New tab, close tab, open the last closed tab |
+| `Alt+Left`, `Alt+Right` | Back and forward |
+| `Ctrl+Shift+N` | Quick note |
+| `Ctrl+L` | Copy a link to this page; paste it in another page |
+| `Ctrl+K` | Make a link from the selected words |
+| `F6` | Go between the text and the sidebar |
+| `Ctrl+\` | Hide or show the sidebar |
+| `Ctrl+,` | Settings |
+
 ## Known limits
 
 - Windows only. There is no phone app and no sync between computers.
 - No import from or export to other apps yet.
 - Databases have a table view only: no board, calendar, formulas or relations.
-- Videos are attached as files and don't play inside a page.
+- A video plays in the page if Atuwa can decode it; others open in your video player.
 - The interface is in English. You can write and search in other scripts, including Sinhala and Tamil.
 - It has not been checked with a screen reader.
 

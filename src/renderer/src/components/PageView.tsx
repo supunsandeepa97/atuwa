@@ -241,6 +241,12 @@ if (typeof window !== 'undefined') {
   );
 }
 
+/**
+ * The grip and "+" beside a block go away at once, without a fade. While it fades, BlockNote shows a
+ * dead copy of them: a click in that quarter of a second (just after a scroll) did nothing.
+ */
+const GRIP_AT_ONCE = { useTransitionStylesProps: { duration: 0 }, useTransitionStatusProps: { duration: 0 } };
+
 function saveLabel(status: SaveStatus): string {
   switch (status) {
     case 'saved':
@@ -1461,7 +1467,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
         >
           <SuggestionMenuController triggerCharacter="/" getItems={getSlashItems} />
           <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
-          <SideMenuController sideMenu={sideMenu} />
+          <SideMenuController sideMenu={sideMenu} floatingUIOptions={GRIP_AT_ONCE} />
         </BlockNoteView>
         {empty && !readOnly ? (
           <div role="group" aria-label={t.shell.starter.group} data-testid="starter-row" className="mt-4">

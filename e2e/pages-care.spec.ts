@@ -168,3 +168,27 @@ test('the callout emoji list: arrows, Escape, a click elsewhere; the Contents li
   await closeApp(run);
   expect(run.problems).toEqual([]);
 });
+
+test('a scroll takes the grip away at once: no dead copy of it is left to click on', async () => {
+  const run = await launch();
+  const { page } = run;
+  await newPage(page, 'Long');
+  for (let i = 0; i < 30; i += 1) {
+    await page.keyboard.type(`Line ${i}`);
+    await page.keyboard.press('Enter');
+  }
+  await saved(page);
+  const line = page.locator('.bn-editor .bn-block-content', { hasText: 'Line 20' });
+  await line.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(100);
+  await line.hover();
+  await expect(page.locator('.bn-side-menu')).toHaveCount(1);
+  const left = await page.evaluate(async () => {
+    document.querySelector('main')!.scrollTop -= 40;
+    await new Promise((r) => setTimeout(r, 90));
+    return document.querySelectorAll('.bn-side-menu').length;
+  });
+  expect(left).toBe(0);
+  await openBlockMenu(page, 'Line 20');
+  await closeApp(run);
+});
