@@ -142,6 +142,8 @@ export function createCommands(ctx: Ctx) {
     'database.update': (input: Parameters<typeof databases.updateDatabase>[1]) => databases.updateDatabase(ctx, input),
     'property.create': (input: Parameters<typeof databases.createProperty>[1]) => databases.createProperty(ctx, input),
     'property.update': (input: Parameters<typeof databases.updateProperty>[1]) => databases.updateProperty(ctx, input),
+    'property.typeChangeLoss': (input: { propertyId: string; type: Parameters<typeof databases.typeChangeLoss>[1]['type'] }) => databases.typeChangeLoss(ctx, input),
+    'property.addOption': (input: { propertyId: string; name: string }) => databases.addOption(ctx, input),
     'property.changeType': (input: Parameters<typeof databases.changePropertyType>[1]) => databases.changePropertyType(ctx, input),
     'property.move': (input: { propertyId: string; position: string }) => databases.moveProperty(ctx, input),
     'property.delete': (input: { propertyId: string }) => databases.deleteProperty(ctx, input),

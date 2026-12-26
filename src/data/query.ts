@@ -290,6 +290,12 @@ function stringList(value: unknown): string[] {
   return [];
 }
 
+/** The picked options that still exist: a deleted one no longer filters anything. */
+function liveOptions(prop: Property, value: unknown): string[] {
+  const known = new Set(optionsOf(prop).map((o) => o.id));
+  return stringList(value).filter((id) => known.has(id));
+}
+
 /** Does one rule accept a row? A rule that still needs its value and has none accepts every row. */
 function matchesRule(row: RowData, rule: FilterRule, prop: Property, now: Date): boolean {
   const type = prop.type;
@@ -331,7 +337,7 @@ function matchesRule(row: RowData, rule: FilterRule, prop: Property, now: Date):
   }
 
   if (type === 'select' || type === 'status') {
-    const ids = stringList(rule.value);
+    const ids = liveOptions(prop, rule.value);
     if (ids.length === 0) return true;
     const hit = typeof value === 'string' && ids.includes(value);
     if (cond === 'equals') return hit;
@@ -340,7 +346,7 @@ function matchesRule(row: RowData, rule: FilterRule, prop: Property, now: Date):
   }
 
   if (type === 'multi_select') {
-    const ids = stringList(rule.value);
+    const ids = liveOptions(prop, rule.value);
     if (ids.length === 0) return true;
     const hit = Array.isArray(value) && value.some((v) => typeof v === 'string' && ids.includes(v));
     if (cond === 'contains') return hit;
@@ -656,10 +662,10 @@ export function defaultsFromFilter(
     } else if (type === 'number') {
       if (item.condition === 'equals' && typeof v === 'number' && Number.isFinite(v)) out.values[prop.id] = v;
     } else if (type === 'select' || type === 'status') {
-      const ids = stringList(v);
+      const ids = liveOptions(prop, v);
       if (item.condition === 'equals' && ids.length > 0) out.values[prop.id] = ids[0];
     } else if (type === 'multi_select') {
-      const ids = stringList(v);
+      const ids = liveOptions(prop, v);
       if (item.condition === 'contains' && ids.length > 0) out.values[prop.id] = ids;
     } else if (type === 'checkbox') {
       if ((item.condition === 'equals' && v === true) || (item.condition === 'not_equals' && v === false)) out.values[prop.id] = true;

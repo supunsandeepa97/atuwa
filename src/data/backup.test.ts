@@ -37,12 +37,15 @@ test('backupNow writes a readable copy named from the clock, plus the files', ()
   assert.equal(fs.readFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'one.png'), 'utf8'), 'ONE');
   assert.ok(!fs.existsSync(path.join(dataDir, 'backups', 'files', '_unused')), '_unused is not backed up');
 
-  // copy-if-missing: an existing backup copy is not overwritten, a new file is added
-  fs.writeFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'one.png'), 'KEEP');
+  // a copy of the same size is left alone (files never change), a half-made one is written again
+  fs.writeFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'one.png'), 'OLD');
+  fs.writeFileSync(path.join(dataDir, 'files', 'ab', 'half.png'), 'WHOLE');
+  fs.writeFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'half.png'), 'WH');
   fs.writeFileSync(path.join(dataDir, 'files', 'ab', 'two.png'), 'TWO');
   clock_advance(ctx, 1000);
   backupNow(ctx);
-  assert.equal(fs.readFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'one.png'), 'utf8'), 'KEEP');
+  assert.equal(fs.readFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'one.png'), 'utf8'), 'OLD');
+  assert.equal(fs.readFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'half.png'), 'utf8'), 'WHOLE');
   assert.equal(fs.readFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'two.png'), 'utf8'), 'TWO');
   db.close();
 });
@@ -130,5 +133,33 @@ test('a copy kept from before an update is listed, but never counted or removed 
   const list = listBackups(ctx);
   assert.deepEqual(list.map((b) => [b.beforeUpdate, b.createdAt]), [[false, '2026-11-29T10:15:30.000Z'], [true, '2026-11-01T08:00:00.000Z']]);
   assert.equal(list[1]!.name, kept);
+  db.close();
+});
+
+test('retention: many copies on one day do not push out the days before', () => {
+  const { db, ctx } = setup();
+  for (let day = 0; day < 4; day += 1) {
+    backupNow(ctx, 14);
+    clock_advance(ctx, 86_400_000);
+  }
+  for (let i = 0; i < 20; i += 1) {
+    backupNow(ctx, 14);
+    clock_advance(ctx, 1000);
+  }
+  const days = listBackups(ctx).map((b) => b.name.slice(6, 14));
+  assert.deepEqual([...new Set(days)], ['20261203', '20261202', '20261201', '20261130', '20261129']);
+  assert.equal(days.filter((d) => d === '20261203').length, 5, 'the newest few of a busy day');
+  db.close();
+});
+
+test('an interrupted backup is never listed, and is cleaned up by the next one', () => {
+  const { db, ctx, dataDir } = setup();
+  const dir = path.join(dataDir, 'backups');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'notes-20261128-000000.db.partial'), 'half');
+  assert.equal(listBackups(ctx).length, 0);
+  backupNow(ctx);
+  assert.equal(listBackups(ctx).length, 1);
+  assert.ok(!fs.readdirSync(dir).some((n) => n.endsWith('.partial')));
   db.close();
 });

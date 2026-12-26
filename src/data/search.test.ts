@@ -177,7 +177,58 @@ test('rebuildSearch restores the indexes and returns row counts', () => {
   // damage the index, then rebuild
   db.exec("insert into pages_fts(pages_fts) values('delete-all')");
   db.exec("insert into blocks_fts(blocks_fts) values('delete-all')");
-  assert.equal(searchPages(ctx, { text: 'rebuild' }).length, 0);
+  const inIndex = () => db.prepare("select count(*) as n from pages_fts where pages_fts match 'rebuild'").get<{ n: number }>()!.n;
+  assert.equal(inIndex(), 0);
+  assert.equal(searchPages(ctx, { text: 'rebuild' }).length, 1, 'a broken index does not hide a page');
   assert.deepEqual(rebuildSearch(ctx), { pages: 1, blocks: 2 });
+  assert.equal(inIndex(), 1);
   assert.equal(searchPages(ctx, { text: 'rebuild' }).length, 2);
+});
+
+test('Sinhala and Tamil: a word is one word, also with vowel signs and joiners', () => {
+  const { db, ctx } = setup();
+  page(db, 'p1', 'ශ්\u200dරී ලංකාව');
+  page(db, 'p2', 'ගමන');
+  page(db, 'p3', 'ගිම්හානය');
+  page(db, 'p4', 'தமிழ் குறிப்பு');
+  const ids = (text: string) => searchPages(ctx, { text }).map((h) => h.pageId);
+  assert.deepEqual(ids('ගි'), ['p3']);
+  assert.deepEqual(ids('ලංකා'), ['p1']);
+  assert.deepEqual(ids('ශ්\u200dරී'), ['p1']);
+  assert.deepEqual(ids('தமி'), ['p4']);
+});
+
+test('accents do not matter, composed or not', () => {
+  const { db, ctx } = setup();
+  page(db, 'p1', 'Café menu');
+  page(db, 'p2', 'Re\u0301sume\u0301');
+  const ids = (text: string) => searchPages(ctx, { text }).map((h) => h.pageId);
+  assert.deepEqual(ids('cafe'), ['p1']);
+  assert.deepEqual(ids('cafe\u0301'), ['p1']);
+  assert.deepEqual(ids('resume'), ['p2']);
+  assert.deepEqual(ids('résumé'), ['p2']);
+});
+
+test('words spread over the title and different lines still find the page', () => {
+  const { db, ctx } = setup();
+  page(db, 'p1', 'Kandy trip');
+  block(db, 'p1', 'book the train');
+  const line = block(db, 'p1', 'hotel near the lake');
+  page(db, 'p2', 'Kandy only');
+  const hits = searchPages(ctx, { text: 'kandy hotel' });
+  assert.deepEqual(hits.map((h) => [h.pageId, h.blockId]), [['p1', line]]);
+  assert.deepEqual(searchPages(ctx, { text: 'kandy hotel', titleOnly: true }), []);
+});
+
+test('Chinese inside a sentence, an emoji, and part of a word are found as text', () => {
+  const { db, ctx } = setup();
+  page(db, 'p1', '今天的会议记录');
+  page(db, 'p2', 'Party 🎉 plan');
+  page(db, 'p3', 'Autobiography');
+  page(db, 'p4', '100% sure');
+  const ids = (text: string) => searchPages(ctx, { text }).map((h) => h.pageId);
+  assert.deepEqual(ids('会议'), ['p1']);
+  assert.deepEqual(ids('🎉'), ['p2']);
+  assert.deepEqual(ids('biograph'), ['p3']);
+  assert.deepEqual(ids('%'), ['p4'], '% is a character here, not a wildcard');
 });

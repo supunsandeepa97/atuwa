@@ -264,3 +264,19 @@ test('restore after moving a page: trashed page keeps nothing stale; move refuse
   assert.deepEqual(listChildren(c.ctx, p2).map((p) => p.title), ['S']);
   assert.equal(count(c, "select count(*) as n from blocks where type = 'child_page' and ref_page_id = ? and page_id = ?", s, p2), 1);
 });
+
+test('deleting a page for good spares a sub-page that was put in the trash on its own before it', () => {
+  const c = setup();
+  const top = mk(c, null, 'Top');
+  const mid = mk(c, top, 'Mid');
+  const own = mk(c, mid, 'Trashed on its own');
+  const below = mk(c, own, 'Below it');
+  trashPage(c.ctx, own);
+  trashPage(c.ctx, top);
+  deleteForever(c.ctx, top);
+  throwsCode(() => getPage(c.ctx, mid), 'not_found');
+  assert.deepEqual(listTrash(c.ctx, {}).map((p) => p.id), [own]);
+  restorePage(c.ctx, own);
+  assert.deepEqual(listChildren(c.ctx, null).map((p) => p.id), [own]);
+  assert.deepEqual(listChildren(c.ctx, own).map((p) => p.id), [below]);
+});

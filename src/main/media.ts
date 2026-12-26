@@ -84,6 +84,9 @@ const RISKY = new Set([
   '.dll', '.sys', '.chm', '.html', '.htm', '.svg', '.xht', '.xhtml', '.mht', '.mhtml', '.library-ms', '.settingcontent-ms', '.diagcab',
   '.py', '.pyw', '.pyz', '.pyc', '.rb', '.pl', '.php', '.sh', '.vb', '.ws', '.wsc', '.ps1xml', '.psd1', '.cdxml', '.xbap', '.scf', '.jnlp',
   '.msix', '.msixbundle', '.appx', '.appxbundle', '.iso', '.img', '.vhd', '.vhdx', '.cab', '.ocx', '.drv', '.job', '.search-ms', '.website',
+  '.rdp', '.xll', '.xla', '.xlam', '.wll', '.ppam', '.ppa', '.docm', '.dotm', '.xlsm', '.xltm', '.xlsb', '.pptm', '.potm', '.ppsm', '.sldm', '.slk', '.iqy', '.oqy',
+  '.dqy', '.rqy', '.odc', '.theme', '.themepack', '.deskthemepack', '.wsb', '.pyzw', '.pyx', '.msu', '.vsix', '.ppkg', '.mst', '.ade', '.adp', '.mde', '.accde',
+  '.mdb', '.accdb', '.shb', '.shs', '.grp', '.prf', '.crt', '.cer', '.der', '.p7b', '.pfx', '.one', '.onepkg', '.wim', '.desklink', '.mapimail', '.csh', '.ksh', '.bash', '.appinstaller', '.air', '.xpi', '.crx',
 ]);
 
 export function isRiskyToOpen(name: string): boolean {
@@ -165,13 +168,13 @@ function attr(tag: string, name: string): string | undefined {
 /** Title, description and picture address of a web page, read from its HTML as text (nothing is run). */
 export function extractPreview(html: string, base: string): { title: string; description: string; imageUrl: string | null } {
   const meta = new Map<string, string>();
-  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+  for (const m of html.matchAll(/<meta\b[^<>]{0,8192}>/gi)) {
     const tag = m[0];
     const key = (attr(tag, 'property') ?? attr(tag, 'name') ?? '').toLowerCase();
     const content = attr(tag, 'content');
     if (key !== '' && content !== undefined && !meta.has(key)) meta.set(key, content);
   }
-  const titleTag = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
+  const titleTag = /<title\b[^<>]{0,1000}>([^<]{0,4000})/i.exec(html)?.[1];
   const title = clean(meta.get('og:title') ?? meta.get('twitter:title') ?? titleTag, 300);
   const description = clean(meta.get('og:description') ?? meta.get('description') ?? meta.get('twitter:description'), 600);
   const rawImage = meta.get('og:image') ?? meta.get('twitter:image');
@@ -213,4 +216,21 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, cap: n
     at += p.length;
   }
   return out;
+}
+
+/** An address on this computer or the local network (also written as an IPv6 form of one). */
+export function isPrivateAddress(ip: string): boolean {
+  let a = ip.toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  const hex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(a);
+  if (hex) {
+    const n = parseInt(hex[1]!, 16) * 65536 + parseInt(hex[2]!, 16);
+    a = [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+  }
+  a = a.replace(/^(?:::ffff:|64:ff9b::)(?=\d+\.)/, '');
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(a);
+  if (v4) {
+    const [x, y] = [Number(v4[1]), Number(v4[2])];
+    return x === 0 || x === 10 || x === 127 || x >= 224 || (x === 100 && y >= 64 && y < 128) || (x === 169 && y === 254) || (x === 172 && y >= 16 && y < 32) || (x === 192 && y === 168) || (x === 198 && (y === 18 || y === 19));
+  }
+  return a === '::' || a === '::1' || /^(f[cd]|fe[89ab]|ff)/.test(a);
 }

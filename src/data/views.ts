@@ -11,7 +11,7 @@ import { isOrderKey, keyBetween } from './order.ts';
 import type { Changes } from './types.ts';
 import { VIEW_LAYOUTS } from './dbtypes.ts';
 import type { Property, QueryResult, View, ViewConfig, ViewLayout } from './dbtypes.ts';
-import { getSource, listProperties, loadRows } from './databases.ts';
+import { getSource, listDeletedProperties, listProperties, loadRows } from './databases.ts';
 import { runQuery, viewConfig } from './query.ts';
 
 type Row = Record<string, any>;
@@ -145,8 +145,15 @@ export function updateView(
     if (input.config !== undefined) {
       if (typeof input.config !== 'object' || input.config === null || Array.isArray(input.config)) fail('invalid', 'View settings must be an object.');
       const stored = JSON.parse(r.config) as Record<string, unknown>;
-      const merged = { ...stored, ...input.config };
-      const clean = viewConfig(merged, layout, listProperties(ctx, r.data_source_id));
+      const merged: Record<string, unknown> = { ...stored, ...input.config };
+      // Properties in the bin keep their place in the view (width, sort, filter, total) until they
+      // are back or gone for good. The window does not know them, so a column list from it lacks them.
+      const binned = listDeletedProperties(ctx, { databaseId: r.database_id }).filter((p) => p.dataSourceId === r.data_source_id);
+      const inBin = new Set(binned.map((p) => p.id));
+      if (Array.isArray(input.config.columns) && Array.isArray(stored.columns)) {
+        merged.columns = [...input.config.columns, ...(stored.columns as { propertyId?: string }[]).filter((c) => inBin.has(c?.propertyId ?? ''))];
+      }
+      const clean = viewConfig(merged, layout, [...listProperties(ctx, r.data_source_id), ...binned]);
       ctx.db.prepare('update views set config = ?, updated_at = ? where id = ?').run(JSON.stringify(clean), now, r.id);
     }
     return { view: getView(ctx, r.id), changes: changesFor(r.database_id) };

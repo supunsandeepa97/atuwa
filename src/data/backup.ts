@@ -1,5 +1,5 @@
 // Daily backups: a VACUUM INTO copy of the database plus a copy-if-missing of the uploaded files.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ctx } from './context.ts';
 import { fail } from './errors.ts';
@@ -30,18 +30,59 @@ function scan(backups: string, pattern: RegExp = NAME): { name: string; ts: stri
   return out.sort((a, b) => (a.ts !== b.ts ? (a.ts < b.ts ? -1 : 1) : a.n - b.n));
 }
 
-function copyMissing(srcDir: string, destDir: string, skipTop: string[]): void {
+/** The end of a file still being written. A copy gets its real name only once it is whole. */
+const PARTIAL = '.partial';
+/** However many days are kept, the newest few copies stay too (several made on one day). */
+const NEWEST_KEPT = 5;
+
+function drop(path: string): boolean {
+  try {
+    unlinkSync(path);
+    return true;
+  } catch {
+    return false; // not there, or locked by something else: it goes at the next backup
+  }
+}
+
+/** Copies what is not there yet (or was only half copied). Returns how many files could not be copied. */
+function copyMissing(srcDir: string, destDir: string, skipTop: string[]): number {
+  let missed = 0;
   mkdirSync(destDir, { recursive: true });
   for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
     if (skipTop.includes(entry.name)) continue;
     const src = join(srcDir, entry.name);
     const dest = join(destDir, entry.name);
-    if (entry.isDirectory()) copyMissing(src, dest, []);
-    else if (entry.isFile() && !existsSync(dest)) copyFileSync(src, dest);
+    if (entry.isDirectory()) missed += copyMissing(src, dest, []);
+    else if (entry.isFile()) {
+      try {
+        if (existsSync(dest) && statSync(dest).size === statSync(src).size) continue;
+        copyFileSync(src, dest + PARTIAL);
+        renameSync(dest + PARTIAL, dest);
+      } catch {
+        // one locked file or a full disk must not stop the rest of the backup
+        drop(dest + PARTIAL);
+        missed += 1;
+      }
+    }
   }
+  return missed;
 }
 
-export function backupNow(ctx: Ctx, keep = 14): { path: string; removed: number } {
+/** The newest copy of each of the last `days` days that have one, and the newest few of all. */
+function keepers(all: { name: string; ts: string }[], days: number): Set<string> {
+  const keep = new Set<string>();
+  const seen = new Set<string>();
+  [...all].reverse().forEach((b, i) => {
+    const day = b.ts.slice(0, 8);
+    if (i < Math.min(NEWEST_KEPT, days)) keep.add(b.name);
+    if (!seen.has(day) && seen.size < days) keep.add(b.name);
+    seen.add(day);
+  });
+  return keep;
+}
+
+/** Copies the database and the files. Keeps one copy a day for `keepDays` days, plus the newest few. */
+export function backupNow(ctx: Ctx, keepDays = 14): { path: string; removed: number; missedFiles: number } {
   const dataDir = needDataDir(ctx);
   const backups = join(dataDir, 'backups');
   mkdirSync(backups, { recursive: true });
@@ -49,26 +90,29 @@ export function backupNow(ctx: Ctx, keep = 14): { path: string; removed: number 
   const base = `notes-${stamp(ctx.now())}`;
   let target = join(backups, `${base}.db`);
   for (let n = 2; existsSync(target); n += 1) target = join(backups, `${base}-${n}.db`);
+  for (const name of readdirSync(backups)) if (name.endsWith(PARTIAL)) drop(join(backups, name)); // an interrupted backup
   // VACUUM cannot run inside a transaction, so no tx() here.
-  ctx.db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+  const partial = target + PARTIAL;
+  try {
+    ctx.db.exec(`VACUUM INTO '${partial.replace(/'/g, "''")}'`);
+    renameSync(partial, target);
+  } catch (err) {
+    drop(partial);
+    throw err;
+  }
 
   const filesDir = join(dataDir, 'files');
-  if (existsSync(filesDir)) copyMissing(filesDir, join(backups, 'files'), ['_unused']);
+  const missedFiles = existsSync(filesDir) ? copyMissing(filesDir, join(backups, 'files'), ['_unused']) : 0;
 
   const all = scan(backups);
-  const excess = Math.max(0, all.length - Math.max(1, Math.floor(keep)));
+  const keep = keepers(all, Math.max(1, Math.floor(keepDays)));
   let removed = 0;
-  for (const old of all.slice(0, excess)) {
+  for (const old of all) {
     const p = join(backups, old.name);
-    if (p === target) continue; // never remove the backup just made
-    try {
-      unlinkSync(p);
-      removed += 1;
-    } catch {
-      // locked by something else: it will go at the next backup
-    }
+    if (keep.has(old.name) || p === target) continue; // never the backup just made
+    if (drop(p)) removed += 1;
   }
-  return { path: target, removed };
+  return { path: target, removed, missedFiles };
 }
 
 export function listBackups(ctx: Ctx): { path: string; name: string; sizeBytes: number; createdAt: string; beforeUpdate: boolean }[] {

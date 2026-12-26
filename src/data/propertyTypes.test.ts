@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   convertValues,
+  countLost,
   defaultConfig,
   isDateString,
   nextColour,
@@ -420,7 +421,7 @@ test('convertValues: to number from checkbox, date, and other sources', () => {
   assert.equal(convertValues(from('checkbox'), 'number', pages([['p', undefined]])).values.get('p'), null);
   assert.equal(convertValues(from('date'), 'number', pages([['p', { start: '2026-11-30', end: null }]])).values.get('p'), null);
   assert.equal(convertValues(from('title'), 'number', pages([['p', '77']])).values.get('p'), 77);
-  assert.equal(convertValues(from('url'), 'number', pages([['p', '3,5']])).values.get('p'), 35);
+  assert.equal(convertValues(from('url'), 'number', pages([['p', '3,5']])).values.get('p'), null);
   assert.equal(convertValues(from('files'), 'number', pages([['p', [{ fileId: 'a', name: '1' }]]])).values.get('p'), null);
 });
 
@@ -602,4 +603,26 @@ test('convertValues: every result config is valid for its target type', () => {
       }
     }
   }
+});
+
+test('numbers typed as text: thousands marks are fine, a decimal comma is refused rather than misread', () => {
+  const n = (s: string) => convertValues(from('text'), 'number', pages([['p', s]])).values.get('p');
+  assert.equal(n('1,250'), 1250);
+  assert.equal(n('1,50,000.50'), 150000.5);
+  assert.equal(n('Rs. 1,500/='), 1500);
+  assert.equal(n('LKR 2,000'), 2000);
+  assert.equal(n('-1e21'), -1e21);
+  for (const bad of ['1,5', '2,50', ',5', '1,2,3', 'rs', '-', '1e999']) assert.equal(n(bad), null, bad);
+});
+
+test('countLost says how many values a change of type would lose', () => {
+  assert.deepEqual(countLost(from('text'), 'number', pages([['a', '12'], ['b', 'twelve'], ['c', '1,200']])), { filled: 3, lost: 1 });
+  assert.deepEqual(countLost(from('number'), 'text', pages([['a', 12]])), { filled: 1, lost: 0 });
+  assert.deepEqual(countLost(from('text'), 'created_time', pages([['a', 'x']])), { filled: 1, lost: 1 });
+});
+
+test('a date span turned into text and back keeps its end', () => {
+  const span = { start: '2026-12-01', end: '2026-12-05' };
+  const text = convertValues(from('date'), 'text', pages([['p', span]]));
+  assert.deepEqual(convertValues(from('text'), 'date', text.values).values.get('p'), span);
 });

@@ -9,7 +9,7 @@ import { BLOCK_TYPES } from './types.ts';
 
 test('database opens, migrates once, and has foreign keys on', () => {
   const db = openDatabase(':memory:');
-  assert.deepEqual(db.prepare('select version from schema_migrations').all(), [{ version: 1 }, { version: 2 }]);
+  assert.deepEqual(db.prepare('select version from schema_migrations').all(), [{ version: 1 }, { version: 2 }, { version: 3 }]);
   assert.deepEqual(migrate(db), [], 'a second migrate does nothing');
   assert.equal(db.prepare('pragma foreign_keys').get<{ foreign_keys: number }>()!.foreign_keys, 1);
   const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like '%_fts%' and name not like 'sqlite_%' order by name").all<{ name: string }>().map((r) => r.name);

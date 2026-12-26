@@ -2,6 +2,17 @@
 // No Node imports, so the window can use it as well as the main process (query.ts re-exports it).
 import type { Calculation, Condition, PropertyType } from './dbtypes.ts';
 
+/**
+ * A number typed as text: sign, digits, decimal point, exponent; commas only as thousands marks
+ * (1,250 and 1,50,000 are numbers; 1,5 and 2,50 are not, rather than quietly 15 and 250).
+ */
+export function readNumber(raw: string): number | null {
+  const s = raw.trim();
+  if (!/\d/.test(s) || !/^[+-]?(\d{1,3}(,\d{2,3})*,\d{3}|\d*)(\.\d*)?(e[+-]?\d+)?$/i.test(s)) return null;
+  const n = Number(s.replace(/,/g, ''));
+  return Number.isFinite(n) ? n + 0 : null; // + 0 turns -0 into 0
+}
+
 const DATE_LIKE: readonly PropertyType[] = ['date', 'created_time', 'last_edited_time'];
 
 export function conditionsFor(type: PropertyType): Condition[] {

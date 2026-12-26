@@ -231,7 +231,8 @@ test('passphrase set: key object and the first copy go up; files go up once (ded
     assert.equal(ofKind(fake, 'key').length, 1);
     assert.equal(ofKind(fake, 'db').length, 1);
     assert.equal(ofKind(fake, 'file').length, 1);
-    assert.equal(ofKind(fake, 'file')[0]!.name, `atuwa-file-${pic.sha256}.enc`);
+    assert.match(ofKind(fake, 'file')[0]!.name, /^atuwa-file-[0-9a-f]{64}\.enc$/);
+    assert.ok(!JSON.stringify(ofKind(fake, 'file').map((o) => [o.name, o.appProperties])).includes(pic.sha256), 'the plain hash is not given away');
     assert.equal(r.gd.status().on, true);
     assert.ok(r.gd.status().lastUploadAt);
 
@@ -283,7 +284,7 @@ test('a resumable upload goes on after a dropped chunk, and survives 503s', asyn
     fake.dropNextChunk();
     fake.failNext(1);
     await r.gd.backupNow();
-    const obj = ofKind(fake, 'file').find((o) => o.appProperties.sha256 === f.sha256);
+    const obj = ofKind(fake, 'file')[0];
     assert.ok(obj, 'the file object arrived');
     assert.ok(fake.requests.filter((q) => q.startsWith('PUT /upload/session/')).length >= 4, 'three chunks plus a status query');
     // and it is the same file once decrypted

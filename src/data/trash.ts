@@ -99,7 +99,29 @@ export function restorePage(ctx: Ctx, pageId: string): { page: Page; movedToTopL
   });
 }
 
+/**
+ * Pages below this one that were put in the trash on their own, before it: the trash lists them
+ * by themselves, so deleting this one must not take them along. They move out to the top level,
+ * still in the trash. (A row cannot live outside its database, so rows do go with it.)
+ */
+function detachOwnTrash(ctx: Ctx, pageId: string): void {
+  const next = ctx.db.prepare(
+    `with recursive down(id) as (
+       select id from pages where parent_id = ? union all select p.id from pages p join down on p.parent_id = down.id
+     )
+     select p.id from pages p join down on down.id = p.id
+     where p.trashed_root_id = p.id and p.data_source_id is null order by p.seq limit 1`,
+  );
+  for (let hit = next.get<{ id: string }>(pageId); hit; hit = next.get<{ id: string }>(pageId)) {
+    const position = keyBetween(lastSiblingPosition(ctx, null, hit.id), null);
+    ctx.db.prepare('update pages set parent_id = null, position = ? where id = ?').run(position, hit.id);
+    ctx.db.prepare("delete from blocks where type in ('child_page', 'child_database') and ref_page_id = ?").run(hit.id);
+    ctx.db.prepare('update databases set is_inline = 0 where page_id = ?').run(hit.id);
+  }
+}
+
 function removeSubtree(ctx: Ctx, pageId: string): string[] {
+  detachOwnTrash(ctx, pageId);
   const ids = subtreeIds(ctx, pageId);
   ctx.db.prepare('delete from pages where id = ?').run(pageId); // the database cascades the rest
   return ids;

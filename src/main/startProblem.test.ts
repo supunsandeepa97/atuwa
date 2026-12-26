@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { openDatabase } from '../data/db.ts';
-import { startProblem } from './startProblem.ts';
+import { NOTES_MISSING, startProblem } from './startProblem.ts';
 
 test('a damaged notes file gives words that say where the backups are', () => {
   const dir = mkdtempSync(join(tmpdir(), 'atuwa-start-'));
@@ -18,7 +18,9 @@ test('a damaged notes file gives words that say where the backups are', () => {
   assert.ok(err, 'opening it fails');
   const p = startProblem(err, dir);
   assert.match(p.message, /damaged/);
-  assert.match(p.detail, /backups/);
+  assert.match(p.detail, /newest backup/);
+  assert.equal(p.recover, true);
+  assert.equal(startProblem(Object.assign(new Error('x'), { code: NOTES_MISSING }), dir).startEmpty, true);
   assert.ok(p.detail.includes(dir));
 });
 

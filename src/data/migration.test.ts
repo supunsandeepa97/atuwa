@@ -72,11 +72,12 @@ function ctxOf(db: Sqlite): Ctx {
   return { db, now: () => new Date('2026-12-01T09:00:00.000Z'), dataDir: null };
 }
 
+/** What the word index itself finds (the search command needs tables the old file does not have yet). */
 function searches(db: Sqlite) {
-  const ctx = ctxOf(db);
-  return ['Welcome', 'Kandy', 'Nuwara', 'train', 'nested', 'forgotten', 'Home'].map((text) =>
-    searchPages(ctx, { text }).map((r) => `${r.pageId}|${r.blockId ?? ''}`).sort(),
-  );
+  return ['Welcome', 'Kandy', 'Nuwara', 'train', 'nested', 'forgotten', 'Home'].map((text) => [
+    ...db.prepare('select p.id from pages_fts join pages p on p.seq = pages_fts.rowid where pages_fts match ?').all<{ id: string }>(text).map((r) => r.id),
+    ...db.prepare('select b.id from blocks_fts join blocks b on b.seq = blocks_fts.rowid where blocks_fts match ?').all<{ id: string }>(text).map((r) => r.id),
+  ].sort());
 }
 
 test('migration 002 upgrades a phase 1 file with pages, blocks, files, links and trash, losing nothing', () => {
@@ -87,14 +88,15 @@ test('migration 002 upgrades a phase 1 file with pages, blocks, files, links and
     before.exec('PRAGMA foreign_keys = ON');
     const snapBefore = snapshot(before);
     const searchBefore = searches(before);
-    assert.deepEqual(pendingMigrations(before).map((m) => m.version), [2]);
+    assert.deepEqual(pendingMigrations(before).map((m) => m.version), [2, 3]);
     before.close();
 
     const backups = join(dir, 'backups');
     const db = openDatabase(file, MIGRATIONS, { backupDir: backups, now: () => new Date('2026-12-01T09:00:00.000Z') });
-    assert.deepEqual(db.prepare('select version from schema_migrations order by version').all(), [{ version: 1 }, { version: 2 }]);
+    assert.deepEqual(db.prepare('select version from schema_migrations order by version').all(), [{ version: 1 }, { version: 2 }, { version: 3 }]);
     assert.deepEqual(snapshot(db), snapBefore, 'every phase 1 row is still there, unchanged');
     assert.deepEqual(searches(db), searchBefore, 'search finds the same things');
+    assert.ok(searchPages(ctxOf(db), { text: 'Kandy' }).length > 0);
     assert.deepEqual(db.prepare('pragma foreign_key_check').all(), [], 'no broken references');
     assert.equal(db.prepare('pragma integrity_check').get<{ integrity_check: string }>()!.integrity_check, 'ok');
     assert.deepEqual(
@@ -120,7 +122,11 @@ test('migration 002 upgrades a phase 1 file with pages, blocks, files, links and
     again.close();
     assert.equal(readdirSync(backups).length, 1);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // still open after a failed check: Windows keeps the file, and the check's own error matters more
+    }
   }
 });
 
@@ -131,7 +137,11 @@ test('a brand-new database gets no safety copy', () => {
     db.close();
     assert.throws(() => readdirSync(join(dir, 'backups')), /ENOENT/);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // still open after a failed check: Windows keeps the file, and the check's own error matters more
+    }
   }
 });
 
@@ -147,7 +157,11 @@ test('a database written by a newer app is refused, and left as it was', () => {
     assert.deepEqual(raw.prepare('select max(version) as v from schema_migrations').get(), { v: 99 });
     raw.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // still open after a failed check: Windows keeps the file, and the check's own error matters more
+    }
   }
 });
 

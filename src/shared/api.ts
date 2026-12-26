@@ -55,6 +55,8 @@ export interface ShellCommands {
    * the page is then shown read-only here. Async.
    */
   'page.claim': (input: { pageId: string }) => { writer: boolean };
+  /** This window no longer shows the page: another window showing it may write it now. Async. */
+  'page.release': (input: { pageId: string }) => null;
   /** Restores a backup by its name (from backup.list): fresh backup first, then swap, then every window reloads. Async. */
   'backup.restore': (input: { name: string }) => null;
 
@@ -139,7 +141,7 @@ export interface AppEvents {
   /** Pages were created, renamed, moved, trashed, restored or deleted. */
   'tree.changed': { pageIds: string[] };
   'trash.changed': Record<string, never>;
-  /** The window is about to close: save now, then call bridge.flushed(). */
+  /** The window is about to close: save now, then call bridge.flushed(whether all is saved). */
   'app.flush': Record<string, never>;
   /** A setting was changed in another window (theme, text size). */
   'settings.changed': { key: string; value: unknown };
@@ -156,7 +158,7 @@ export interface NotesBridge {
   /** Returns a function that stops listening. */
   on<E extends AppEventName>(event: E, handler: (payload: AppEvents[E]) => void): () => void;
   /** Answer to 'app.flush'. */
-  flushed(): void;
+  flushed(saved: boolean): void;
 }
 
 export const IPC_COMMAND = 'notes:cmd';

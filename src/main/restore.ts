@@ -6,12 +6,12 @@
 //      has the pages table). The backup itself is never touched, so the next step cannot prune it
 //      from under us.
 //   3. a fresh backup of the current data is written (backup.now), then the database is closed
-//   4. notes.db is renamed aside (notes.db.before-restore), the checked copy is renamed in, and any
-//      stale -wal / -shm files of the old database are moved aside with it
+//   4. notes.db is copied aside (notes.db.before-restore), its -wal / -shm files are taken away, and
+//      the checked copy is renamed over it in one step: at no moment is there no notes.db
 //   5. the database is opened again (migrations run). If that throws, the old files are put back and
 //      opened again, and the error is passed on.
-import { copyFileSync, existsSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export interface RestoreDeps {
@@ -71,23 +71,23 @@ export function restoreFromFile(deps: Omit<RestoreDeps, 'listNames'>, source: st
   deps.closeDb();
 
   // 4. swap
-  let movedAside = false;
+  let copiedAside = false;
   try {
     rmSync(aside, { force: true });
     for (const s of SIDE) rmSync(aside + s, { force: true });
-    renameSync(live, aside);
-    movedAside = true;
-    for (const s of SIDE) if (existsSync(live + s)) renameSync(live + s, aside + s);
-    renameSync(incoming, live);
+    copyFileSync(live, aside);
+    for (const s of SIDE) if (existsSync(live + s)) copyFileSync(live + s, aside + s);
+    copiedAside = true;
+    for (const s of SIDE) rmSync(live + s, { force: true });
+    renameSync(incoming, live); // replaces notes.db in one step
     // 5. reopen on the restored file
     deps.openDb();
     return { safetyBackup };
   } catch (err) {
-    // put the current data back exactly as it was (only if it was moved; otherwise it never left)
+    // put the current data back exactly as it was (only if it was copied; otherwise nothing was touched)
     try {
-      if (movedAside) {
+      if (copiedAside) {
         for (const s of SIDE) rmSync(live + s, { force: true });
-        rmSync(live, { force: true });
         renameSync(aside, live);
         for (const s of SIDE) if (existsSync(aside + s)) renameSync(aside + s, live + s);
       }
@@ -97,4 +97,70 @@ export function restoreFromFile(deps: Omit<RestoreDeps, 'listNames'>, source: st
     }
     throw err;
   }
+}
+
+/** Puts back attached files that are missing from files\ and are still in backups\files. Returns how many. */
+export function restoreMissingFiles(dataDir: string, relPaths: string[]): number {
+  const root = resolve(dataDir, 'files') + sep;
+  let back = 0;
+  for (const rel of relPaths) {
+    const target = resolve(dataDir, rel);
+    const copy = resolve(dataDir, 'backups', rel);
+    if (!target.startsWith(root) || existsSync(target) || !existsSync(copy)) continue;
+    try {
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(copy, target + '.partial');
+      renameSync(target + '.partial', target);
+      back += 1;
+    } catch {
+      rmSync(target + '.partial', { force: true }); // the others can still come back
+    }
+  }
+  return back;
+}
+
+// ----- when notes.db cannot be opened at all -----
+
+/** Copies the notes can come back from, newest first. */
+function copies(dataDir: string): string[] {
+  const dir = join(dataDir, 'backups');
+  const names = existsSync(dir) ? readdirSync(dir) : [];
+  const key = (n: string): string => n.replace(/(\d{8}-\d{6})(?:-(\d+))?\.db$/, (_, d: string, i?: string) => `${d}-${(i ?? '1').padStart(6, '0')}`);
+  const newest = (re: RegExp): string[] => names.filter((n) => re.test(n)).sort((a, b) => (key(a) < key(b) ? 1 : -1)).map((n) => join(dir, n));
+  return [
+    ...newest(/^notes-\d{8}-\d{6}(-\d+)?\.db$/),
+    ...newest(/^notes-before-migration-\d+-\d{8}-\d{6}(-\d+)?\.db$/),
+    join(dataDir, 'notes.db.before-restore'),
+  ].filter((p) => existsSync(p));
+}
+
+/** True when there is no notes.db but there are copies of one: an empty new one must not be made in silence. */
+export function notesMissing(dataDir: string): boolean {
+  return !existsSync(join(dataDir, 'notes.db')) && copies(dataDir).length > 0;
+}
+
+/**
+ * Puts the newest copy that is sound in place of a damaged or missing notes.db. The damaged file is
+ * kept (notes-damaged-<time>.db) together with its -wal and -shm: left behind, those would be
+ * replayed into the backup and damage it too. Null when no copy is sound; nothing is changed then.
+ */
+export function recoverNewest(dataDir: string, now: Date): string | null {
+  const live = join(dataDir, 'notes.db');
+  const incoming = join(dataDir, 'notes.db.restoring');
+  for (const from of copies(dataDir)) {
+    try {
+      rmSync(incoming, { force: true });
+      copyFileSync(from, incoming);
+      checkBackupFile(incoming);
+    } catch {
+      rmSync(incoming, { force: true });
+      continue;
+    }
+    const damaged = join(dataDir, `notes-damaged-${now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}.db`);
+    if (existsSync(live)) copyFileSync(live, damaged);
+    for (const s of SIDE) if (existsSync(live + s)) renameSync(live + s, damaged + s);
+    renameSync(incoming, live);
+    return from;
+  }
+  return null;
 }

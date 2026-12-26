@@ -12,7 +12,7 @@ import { bumpRevision, getRow as getPageRow } from './pages.ts';
 import type { Changes } from './types.ts';
 import { COMPUTED_TYPES, PROPERTY_TYPES } from './dbtypes.ts';
 import type { Database, DatabaseBundle, DataSource, Property, PropertyType, RowData, View, ViewLayout } from './dbtypes.ts';
-import { convertValues, defaultConfig, normaliseConfig, normaliseValue } from './propertyTypes.ts';
+import { convertValues, countLost, nextColour, defaultConfig, normaliseConfig, normaliseValue } from './propertyTypes.ts';
 import { defaultsFromFilter, viewConfig } from './query.ts';
 import { createViewRow, listViews, getViewRow } from './views.ts';
 
@@ -277,9 +277,9 @@ function checkName(ctx: Ctx, sourceId: string, name: unknown, exceptId: string |
 export function freeName(ctx: Ctx, sourceId: string, base: string): string {
   const used = new Set(
     ctx.db
-      .prepare('select lower(name) as n from properties where data_source_id = ? and deleted_at is null')
+      .prepare('select name as n from properties where data_source_id = ? and deleted_at is null')
       .all<{ n: string }>(sourceId)
-      .map((r) => r.n),
+      .map((r) => r.n.toLowerCase()), // not SQL lower(): that only knows A to Z
   );
   if (!used.has(base.toLowerCase())) return base;
   for (let i = 2; ; i += 1) if (!used.has(`${base} ${i}`.toLowerCase())) return `${base} ${i}`;
@@ -403,6 +403,42 @@ export function updateProperty(
   });
 }
 
+function columnValues(ctx: Ctx, prop: Property): Map<string, unknown> {
+  const values = new Map<string, unknown>();
+  if (prop.type === 'created_time' || prop.type === 'last_edited_time') {
+    const col = prop.type === 'created_time' ? 'created_at' : 'updated_at';
+    for (const r of ctx.db.prepare(`select id, ${col} as t from pages where data_source_id = ?`).all<Row>(prop.dataSourceId)) values.set(r.id, r.t);
+  } else {
+    for (const r of ctx.db.prepare('select page_id, value from property_values where property_id = ?').all<Row>(prop.id)) values.set(r.page_id, JSON.parse(r.value));
+  }
+  return values;
+}
+
+/** What a change of type would lose, asked before it is made. */
+export function typeChangeLoss(ctx: Ctx, input: { propertyId: string; type: PropertyType }): { filled: number; lost: number } {
+  const prop = getProperty(ctx, input.propertyId);
+  if (!isPropertyType(input.type) || input.type === 'title') fail('invalid', 'That is not a type a property can change to.', { type: String(input.type) });
+  return countLost({ type: prop.type, config: prop.config }, input.type, columnValues(ctx, prop));
+}
+
+/**
+ * Adds one option to a select or multi-select, or gives the one that already has that name.
+ * It works on the stored list, so two windows adding options never drop each other's.
+ */
+export function addOption(ctx: Ctx, input: { propertyId: string; name: string }): { property: Property; optionId: string; changes: Changes } {
+  return tx(ctx.db, () => {
+    const prop = getProperty(ctx, input.propertyId);
+    if (prop.type !== 'select' && prop.type !== 'multi_select' && prop.type !== 'status') fail('invalid', 'That property has no options.');
+    const have = (prop.config as { options: { id: string; name: string; colour: string }[] }).options;
+    const name = String(input.name ?? '').trim();
+    const same = have.find((o) => o.name.toLowerCase() === name.toLowerCase());
+    if (same) return { property: prop, optionId: same.id, changes: emptyChanges() };
+    const id = uuidv7();
+    const res = updateProperty(ctx, { propertyId: prop.id, config: { ...prop.config, options: [...have, { id, name, colour: nextColour(have) }] } });
+    return { ...res, optionId: id };
+  });
+}
+
 /**
  * Changes a property's type and converts every value (propertyTypes.convertValues). The title
  * property cannot change type, and no property can become a title.
@@ -416,13 +452,7 @@ export function changePropertyType(ctx: Ctx, input: { propertyId: string; type: 
     const { databaseId } = writableSource(ctx, prop.dataSourceId);
     if (input.type === prop.type) return { property: prop, changes: emptyChanges() };
     const now = iso(ctx);
-    const values = new Map<string, unknown>();
-    if (prop.type === 'created_time' || prop.type === 'last_edited_time') {
-      const col = prop.type === 'created_time' ? 'created_at' : 'updated_at';
-      for (const r of ctx.db.prepare(`select id, ${col} as t from pages where data_source_id = ?`).all<Row>(prop.dataSourceId)) values.set(r.id, r.t);
-    } else {
-      for (const r of ctx.db.prepare('select page_id, value from property_values where property_id = ?').all<Row>(prop.id)) values.set(r.page_id, JSON.parse(r.value));
-    }
+    const values = columnValues(ctx, prop);
     const converted = convertValues({ type: prop.type, config: prop.config }, input.type, values);
     ctx.db.prepare('delete from property_values where property_id = ?').run(prop.id);
     const ins = ctx.db.prepare('insert into property_values (page_id, property_id, value, updated_at) values (?, ?, ?, ?)');
@@ -469,6 +499,7 @@ export function restoreProperty(ctx: Ctx, input: { propertyId: string }): { prop
     if (prop.deletedAt !== null) {
       const name = freeName(ctx, prop.dataSourceId, prop.name);
       ctx.db.prepare('update properties set deleted_at = null, name = ?, updated_at = ? where id = ?').run(name, iso(ctx), prop.id);
+      if (prop.type === 'unique_id') assignUniqueIds(ctx, prop.id); // rows added while it was in the bin
     }
     const changes = emptyChanges();
     touchDb(changes, databaseId);

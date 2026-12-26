@@ -3,12 +3,14 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, screen, session, shell } from 'electron';
 import type { IpcMainInvokeEvent, WebContents } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { lookup } from 'node:dns/promises';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 // electron-vite copies the file next to the built main process and gives back its path.
 import schemaFile from '../../schema/001_pages.sql?asset';
 import schema2File from '../../schema/002_databases.sql?asset';
+import schema3File from '../../schema/003_search_scripts.sql?asset';
 import iconFile from '../../build/icon-256.png?asset';
 import tokens from '../../design/tokens.json';
 import { createCommands, runDailyJobs } from '../data/commands.ts';
@@ -24,21 +26,23 @@ import type { AppEventName, AppEvents, Reply, ShellCommands } from '../shared/ap
 import { LEGACY_FOLDER, resolveDataDir } from './dataDir.ts';
 import { titleBarColours } from './chrome.ts';
 import {
-  extractPreview, isRiskyToOpen, MAX_IMPORT_BYTES, MAX_PREVIEW_HTML_BYTES, MAX_PREVIEW_IMAGE_BYTES, parseRange,
+  extractPreview, isPrivateAddress, isRiskyToOpen, MAX_IMPORT_BYTES, MAX_PREVIEW_HTML_BYTES, MAX_PREVIEW_IMAGE_BYTES, parseRange,
   PREVIEW_TIMEOUT_MS, readCapped, safeFileName, SERVABLE, sniffImage, storedMime, webUrl,
 } from './media.ts';
 import type { BookmarkPreview, WindowIdentity } from '../shared/api.ts';
 import { backupNow, listBackups } from '../data/backup.ts';
-import { startProblem } from './startProblem.ts';
+import { NOTES_MISSING, startProblem } from './startProblem.ts';
 import { getSession, removeWindow, saveWindow } from '../data/session.ts';
 import { getSetting, setSetting } from '../data/settings.ts';
-import { restoreBackup, restoreFromFile } from './restore.ts';
+import { notesMissing, recoverNewest, restoreBackup, restoreFromFile, restoreMissingFiles } from './restore.ts';
 import { resolveEndpoints } from './gdrive/endpoints.ts';
 import { createGDrive, GDriveError } from './gdrive/sync.ts';
 import type { GDrive } from './gdrive/sync.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const FLUSH_TIMEOUT_MS = 3000;
+/** How long a closing window may take to save before the person is asked. */
+const FLUSH_TIMEOUT_MS = 5000;
+const JOBS_EVERY_MS = 60 * 60_000;
 
 // ----- data folder: decided before anything else, because the single-instance lock is keyed on it -----
 const dataDir = resolveDataDir({
@@ -81,6 +85,8 @@ let ctxRef: Ctx | null = null;
 /** Google Drive backup (off until the user connects). */
 let gdrive: GDrive | null = null;
 const flushed = new WeakSet<BrowserWindow>();
+/** Windows asked to save because they are closing, with the timer that stops waiting for them. */
+const closing = new Map<BrowserWindow, NodeJS.Timeout>();
 
 /** Each app window: its id in the stored session, and what it was opened for. Keyed by webContents id. */
 interface WinInfo {
@@ -102,13 +108,12 @@ const writers = new Map<string, number>();
  * on `page.changed` and claims the page again (bug hunt, 30 Nov 2026).
  */
 function letGo(contentsId: number, keep: string | null = null): void {
-  const freed: string[] = [];
-  for (const [p, holder] of writers) {
-    if (holder === contentsId && p !== keep) {
-      writers.delete(p);
-      freed.push(p);
-    }
-  }
+  letGoOf(contentsId, [...writers.keys()].filter((p) => p !== keep));
+}
+
+function letGoOf(contentsId: number, pages: string[]): void {
+  const freed = pages.filter((p) => writers.get(p) === contentsId);
+  for (const p of freed) writers.delete(p);
   if (freed.length === 0) return;
   for (const w of BrowserWindow.getAllWindows()) {
     if (w.isDestroyed() || w.webContents.id === contentsId) continue;
@@ -134,34 +139,53 @@ if (!app.requestSingleInstanceLock()) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   });
-  app.whenReady().then(start).catch((err: unknown) => {
-    console.error('[notesapp] failed to start', err);
-    try {
-      const problem = startProblem(err, dataDir);
-      const picked = dialog.showMessageBoxSync({
-        type: 'error',
-        title: 'Atuwa',
-        message: problem.message,
-        detail: problem.detail,
-        buttons: ['Close', 'Open the notes folder'],
-        defaultId: 0,
-        cancelId: 0,
-        noLink: true,
-      });
-      if (picked === 1) {
-        void shell.openPath(dataDir).finally(() => app.exit(1));
-        return;
-      }
-    } catch {
-      // no window system to show it on
+  app.whenReady().then(() => start()).catch(startFailed);
+}
+
+/** Says why the app could not start and offers what can be done about it. */
+function startFailed(err: unknown): void {
+  console.error('[notesapp] failed to start', err);
+  try {
+    const problem = startProblem(err, dataDir);
+    const picked = dialog.showMessageBoxSync({
+      type: 'error',
+      title: 'Atuwa',
+      message: problem.message,
+      detail: problem.detail,
+      buttons: ['Close', 'Open the notes folder', ...(problem.recover ? ['Use the newest backup'] : []), ...(problem.startEmpty ? ['Start with empty notes'] : [])],
+      defaultId: problem.recover ? 2 : 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (picked === 2) {
+      closeDatabase();
+      const from = recoverNewest(dataDir, new Date());
+      if (from === null) dialog.showErrorBox('Atuwa', 'None of the backups can be used. Nothing was changed.');
+      else app.relaunch();
+      app.exit(from === null ? 1 : 0);
+      return;
     }
-    app.exit(1);
-  });
+    if (picked === 3) {
+      try {
+        start(true); // nothing has started yet: the missing file is the first thing looked at
+      } catch (again) {
+        startFailed(again);
+      }
+      return;
+    }
+    if (picked === 1) {
+      void shell.openPath(dataDir).finally(() => app.exit(1));
+      return;
+    }
+  } catch {
+    // no window system to show it on
+  }
+  app.exit(1);
 }
 
 /** The migrations with the paths of their bundled copies (the source paths do not exist in the packaged app). */
 function bundledMigrations(): typeof MIGRATIONS {
-  const files: Record<number, string> = { 1: schemaFile, 2: schema2File };
+  const files: Record<number, string> = { 1: schemaFile, 2: schema2File, 3: schema3File };
   return MIGRATIONS.map((m) => {
     const file = files[m.version];
     if (!file) throw new Error(`migration ${m.version} is not bundled`);
@@ -171,10 +195,20 @@ function bundledMigrations(): typeof MIGRATIONS {
 
 /** Opens notes.db, writing a safety copy to backups first if a migration is about to change it. */
 function openNotes(): ReturnType<typeof openDatabase> {
-  return openDatabase(join(dataDir, 'notes.db'), bundledMigrations(), { backupDir: join(dataDir, 'backups') });
+  const opened = openDatabase(join(dataDir, 'notes.db'), bundledMigrations(), { backupDir: join(dataDir, 'backups') });
+  try {
+    // a read-only file opens without complaint and would only fail at the first save
+    opened.exec('BEGIN IMMEDIATE');
+    opened.exec('ROLLBACK');
+  } catch (err) {
+    opened.close();
+    throw err;
+  }
+  return opened;
 }
 
-function start(): void {
+function start(allowEmpty = false): void {
+  if (!allowEmpty && notesMissing(dataDir)) throw Object.assign(new Error('notes.db is missing'), { code: NOTES_MISSING });
   db = openNotes();
   const ctx: Ctx = { db, now: () => new Date(), dataDir };
   ctxRef = ctx;
@@ -188,7 +222,10 @@ function start(): void {
       if (!(bytes instanceof Uint8Array)) throw dataError('invalid', 'The file arrived in the wrong shape.');
       if (bytes.length > MAX_IMPORT_BYTES) throw dataError('invalid', 'That file is larger than 200 MB.');
       const name = safeFileName(typeof input.name === 'string' ? input.name : 'file');
-      return files.importFile(ctx, { bytes, name, mime: storedMime(name, bytes) });
+      const row = files.importFile(ctx, { bytes, name, mime: storedMime(name, bytes) });
+      // pasted or dropped: where it came from is not known, so Windows treats it as from the internet
+      if (row.mime === 'application/octet-stream' || row.mime === 'application/pdf') markFile(files.filePath(ctx, row.id), '[ZoneTransfer]\r\nZoneId=3\r\n');
+      return row;
     },
     'file.info': (input: { fileId: string }) => files.getFile(ctx, String(input?.fileId ?? '')),
     'app.openExternal': (input: { url: string }) => {
@@ -243,7 +280,14 @@ function start(): void {
     if (statSync(path).size > MAX_IMPORT_BYTES) throw dataError('invalid', 'That file is larger than 200 MB.');
     const bytes = readFileSync(path);
     const name = safeFileName(basename(path));
-    return files.importFile(ctx, { bytes, name, mime: storedMime(name, bytes) });
+    const row = files.importFile(ctx, { bytes, name, mime: storedMime(name, bytes) });
+    try {
+      // a downloaded file keeps Windows' own mark, so Office and SmartScreen still take care
+      markFile(files.filePath(ctx, row.id), readFileSync(`${path}:Zone.Identifier`, 'utf8'));
+    } catch {
+      // not a download
+    }
+    return row;
   };
 
   const saveAs = async (event: IpcMainInvokeEvent, input: { fileId?: unknown }): Promise<unknown> => {
@@ -275,23 +319,34 @@ function start(): void {
     if (!start) throw dataError('invalid', 'Only web addresses (http or https) can be bookmarked.');
     const url = start.toString();
     const offline: BookmarkPreview = { offline: true, url };
-    const get = async (address: string, accept: string): Promise<Response | null> => {
-      const res = await fetch(address, {
-        signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
-        redirect: 'follow',
-        headers: { accept, 'user-agent': 'Atuwa link preview' },
-        credentials: 'omit',
-      });
-      // after redirects the address must still be a web address
-      if (!webUrl(res.url || address) || !res.ok) {
+    const local = async (u: URL): Promise<boolean> => {
+      const host = u.hostname.replace(/^\[|\]$/g, '');
+      return (await lookup(host, { all: true })).some((a) => isPrivateAddress(a.address));
+    };
+    // The person may bookmark something on their own network; a page on the web may not send the
+    // app there (by a redirect or a picture address).
+    const get = async (address: string, accept: string, mayBeLocal: boolean): Promise<{ res: Response; url: string } | null> => {
+      const signal = AbortSignal.timeout(PREVIEW_TIMEOUT_MS);
+      let at = webUrl(address);
+      for (let hop = 0; hop < 6 && at !== null; hop += 1) {
+        if (!mayBeLocal && (await local(at))) return null;
+        const res: Response = await fetch(at, { signal, redirect: 'manual', headers: { accept, 'user-agent': 'Atuwa link preview' }, credentials: 'omit' });
+        const next = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+        if (next === null) {
+          if (res.ok) return { res, url: at.toString() };
+          await res.body?.cancel().catch(() => undefined);
+          return null;
+        }
         await res.body?.cancel().catch(() => undefined);
-        return null;
+        at = webUrl(new URL(next, at).toString());
       }
-      return res;
+      return null;
     };
     try {
-      const res = await get(url, 'text/html,application/xhtml+xml');
-      if (!res) return offline;
+      const isLocal = await local(start);
+      const got = await get(url, 'text/html,application/xhtml+xml', isLocal);
+      if (!got) return offline;
+      const res = got.res;
       const type = res.headers.get('content-type') ?? '';
       if (!/text\/html|application\/xhtml/i.test(type)) {
         await res.body?.cancel().catch(() => undefined);
@@ -299,12 +354,12 @@ function start(): void {
       }
       const bytes = await readCapped(res.body, MAX_PREVIEW_HTML_BYTES, true);
       const html = new TextDecoder('utf-8', { fatal: false }).decode(bytes ?? new Uint8Array(0));
-      const found = extractPreview(html, res.url || url);
+      const found = extractPreview(html, got.url);
       let imageFileId: string | null = null;
       if (found.imageUrl) {
         try {
-          const img = await get(found.imageUrl, 'image/png,image/jpeg,image/gif,image/webp');
-          const data = img ? await readCapped(img.body, MAX_PREVIEW_IMAGE_BYTES) : null;
+          const img = await get(found.imageUrl, 'image/png,image/jpeg,image/gif,image/webp', isLocal);
+          const data = img ? await readCapped(img.res.body, MAX_PREVIEW_IMAGE_BYTES) : null;
           const mime = data ? sniffImage(data) : null;
           if (data && mime) imageFileId = files.importFile(ctx, { bytes: data, name: `preview${mime === 'image/jpeg' ? '.jpg' : `.${mime.slice(6)}`}`, mime }).id;
         } catch {
@@ -383,6 +438,20 @@ function start(): void {
     return { writer: true };
   };
 
+  const release = async (event: IpcMainInvokeEvent, input: { pageId?: unknown }): Promise<null> => {
+    letGoOf(event.sender.id, [String(input?.pageId ?? '')]);
+    return null;
+  };
+
+  /** Pictures and files the restored notes use, if they were swept away since that backup. */
+  const bringFilesBack = (): void => {
+    try {
+      restoreMissingFiles(dataDir, ctx.db.prepare('select rel_path from files').all<{ rel_path: string }>().map((r) => r.rel_path));
+    } catch (err) {
+      console.error('[notesapp] bringing files back failed', err);
+    }
+  };
+
   /** What the restore swap needs: a fresh backup, then close and open notes.db again. */
   const swapDeps = {
     dataDir,
@@ -423,6 +492,7 @@ function start(): void {
       if (isDataError(err)) throw err;
       throw dataError('invalid', err instanceof Error ? err.message : String(err));
     }
+    bringFilesBack();
     reloadAfterRestore();
     return null;
   };
@@ -459,6 +529,7 @@ function start(): void {
     },
     restoreFile: (path) => {
       restoreFromFile(swapDeps, path);
+      bringFilesBack();
       reloadAfterRestore();
     },
     knownSchemaVersions: MIGRATIONS.map((m) => m.version),
@@ -489,6 +560,7 @@ function start(): void {
     'window.zoom': zoom,
     'window.dim': dim,
     'page.claim': claim,
+    'page.release': release,
     'backup.restore': restore,
     'gdrive.status': gd(() => drive.status()),
     'gdrive.configure': gd((input: { clientId?: unknown; clientSecret?: unknown }) =>
@@ -571,9 +643,11 @@ function start(): void {
     }
   });
 
-  ipcMain.on(IPC_FLUSHED, (event) => {
+  ipcMain.on(IPC_FLUSHED, (event, saved: unknown) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    if (win) finishClose(win);
+    if (!win || !closing.has(win)) return; // asked to save for another reason (Windows shutting down)
+    if (saved === true) finishClose(win);
+    else askToClose(win, false);
   });
 
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
@@ -602,6 +676,17 @@ function start(): void {
   // Settings, with another try later and at the next start.
   setTimeout(() => void drive.autoUpload(), 5000).unref();
 
+  // An app left open for days still makes its daily backup and sends it to Drive.
+  setInterval(() => {
+    try {
+      const jobs = runDailyJobs(ctx);
+      if (jobs.purged > 0) broadcast(jobs.changes, null);
+    } catch (err) {
+      console.error('[notesapp] daily jobs failed', err);
+    }
+    void drive.autoUpload();
+  }, JOBS_EVERY_MS).unref();
+
   app.on('window-all-closed', () => {
     closeDatabase();
     app.quit();
@@ -612,7 +697,7 @@ function start(): void {
 /** Commands that wait on a dialog, the disk or the network: answered through a promise. */
 type AsyncCommand =
   | 'file.pickImage' | 'file.pick' | 'file.saveAs' | 'file.open' | 'bookmark.preview'
-  | 'window.whoami' | 'window.open' | 'window.saveLayout' | 'window.zoom' | 'window.dim' | 'page.claim' | 'backup.restore'
+  | 'window.whoami' | 'window.open' | 'window.saveLayout' | 'window.zoom' | 'window.dim' | 'page.claim' | 'page.release' | 'backup.restore'
   | 'gdrive.status' | 'gdrive.configure' | 'gdrive.connect' | 'gdrive.cancelConnect' | 'gdrive.setPassphrase' | 'gdrive.unlock'
   | 'gdrive.disconnect' | 'gdrive.backupNow' | 'gdrive.list' | 'gdrive.restore';
 
@@ -768,8 +853,34 @@ function createWindow(opts: { windowId: string; startPageId: string | null; rest
   win.on('close', (event) => {
     if (flushed.has(win) || win.webContents.isDestroyed() || win.webContents.isCrashed()) return;
     event.preventDefault();
+    if (closing.has(win)) return; // already saving, or already asking
+    closing.set(win, setTimeout(() => askToClose(win, true), FLUSH_TIMEOUT_MS));
     win.webContents.send(`${IPC_EVENT}:app.flush`, {});
-    setTimeout(() => finishClose(win), FLUSH_TIMEOUT_MS);
+  });
+  // Windows is shutting down or signing out: there is no time to ask, but there is time to save.
+  win.on('query-session-end', () => {
+    if (!win.webContents.isDestroyed()) win.webContents.send(`${IPC_EVENT}:app.flush`, {});
+  });
+  // The window's own process died: say so instead of leaving an empty window.
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return;
+    console.error('[notesapp] the window process ended', details.reason, details.exitCode);
+    void dialog
+      .showMessageBox(win, {
+        type: 'error',
+        title: 'Atuwa',
+        message: 'This window stopped working.',
+        detail: 'Everything saved so far is safe. Reload the window to go on.',
+        buttons: ['Reload', 'Close'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      })
+      .then(({ response }) => {
+        if (win.isDestroyed()) return;
+        if (response === 0) win.webContents.reload();
+        else finishClose(win);
+      });
   });
   const contentsId = win.webContents.id;
   const info: WinInfo = { win, windowId: opts.windowId, startPageId: opts.startPageId, restored: opts.restored, sidebar: opts.sidebar, dimmed: false };
@@ -820,7 +931,41 @@ function createWindow(opts: { windowId: string; startPageId: string | null; rest
   return info;
 }
 
+/** A closing window that could not save (or has not finished): the person decides. */
+function askToClose(win: BrowserWindow, late: boolean): void {
+  if (win.isDestroyed() || flushed.has(win)) return;
+  clearTimeout(closing.get(win));
+  void dialog
+    .showMessageBox(win, {
+      type: 'warning',
+      title: 'Atuwa',
+      message: late ? 'Atuwa is still saving your last changes.' : 'Atuwa could not save your last changes.',
+      detail: late
+        ? 'Keep the window open to let it finish. If you close it now, the last changes may be lost.'
+        : 'Keep the window open to see what is wrong and to copy your text. If you close it now, the changes since the last save are lost.',
+      buttons: ['Keep open', 'Close anyway'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    .then(({ response }) => {
+      closing.delete(win);
+      if (response === 1) finishClose(win);
+    });
+}
+
+/** Windows' own note on a file about where it came from (an NTFS side stream; other disks have none). */
+function markFile(path: string, zone: string): void {
+  try {
+    writeFileSync(`${path}:Zone.Identifier`, zone.slice(0, 4000));
+  } catch {
+    // not an NTFS disk
+  }
+}
+
 function finishClose(win: BrowserWindow): void {
+  clearTimeout(closing.get(win));
+  closing.delete(win);
   if (win.isDestroyed() || flushed.has(win)) return;
   flushed.add(win);
   win.close();

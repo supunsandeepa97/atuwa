@@ -24,6 +24,11 @@ export const MIGRATIONS: Migration[] = [
     name: 'phase 2: databases, data sources, properties, values, views',
     file: fileURLToPath(new URL('../../schema/002_databases.sql', import.meta.url)),
   },
+  {
+    version: 3,
+    name: 'search: whole words in every script',
+    file: fileURLToPath(new URL('../../schema/003_search_scripts.sql', import.meta.url)),
+  },
 ];
 
 export interface OpenOptions {

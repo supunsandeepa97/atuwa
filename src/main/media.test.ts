@@ -2,7 +2,7 @@
 // ranges, web address checks and reading a page's preview.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extractPreview, isRiskyToOpen, kindOfMime, mimeForName, parseRange, readCapped, safeFileName, SERVABLE, storedMime, webUrl } from './media.ts';
+import { extractPreview, isRiskyToOpen, kindOfMime, mimeForName, parseRange, readCapped, safeFileName, SERVABLE, storedMime, webUrl, isPrivateAddress } from './media.ts';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
 
@@ -62,4 +62,24 @@ test('a body larger than the cap is refused, or cut when asked', async () => {
   assert.equal(await readCapped(body(), 10), null);
   assert.equal((await readCapped(body(), 10, true))!.length, 10);
   assert.equal((await readCapped(body(), 100))!.length, 12);
+});
+
+test('a hostile page cannot hold the app up: half a megabyte of open tags is read at once', () => {
+  const started = Date.now();
+  extractPreview('<meta '.repeat(87_000), 'https://example.com/');
+  extractPreview('<title '.repeat(75_000), 'https://example.com/');
+  extractPreview('<title>'.repeat(75_000), 'https://example.com/');
+  assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
+});
+
+test('addresses of this computer and the local network are known as such', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '172.16.0.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '[::1]']) {
+    assert.equal(isPrivateAddress(ip), true, ip);
+  }
+  for (const ip of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '2606:4700::1111', '::ffff:808:808']) assert.equal(isPrivateAddress(ip), false, ip);
+});
+
+test('macro files, add-ins, remote desktop and database files are not opened', () => {
+  for (const n of ['a.rdp', 'a.xll', 'a.xlam', 'a.docm', 'a.XLSM', 'a.theme', 'a.wsb', 'a.iqy', 'a.msu', 'a.accdb']) assert.equal(isRiskyToOpen(n), true, n);
+  for (const n of ['a.docx', 'a.xlsx', 'a.pdf', 'a.txt', 'a.zip', 'a.csv']) assert.equal(isRiskyToOpen(n), false, n);
 });

@@ -12,6 +12,7 @@ import type {
 } from './dbtypes.ts';
 import { COMPUTED_TYPES, DATE_FORMATS, NUMBER_FORMATS, OPTION_COLOURS } from './dbtypes.ts';
 import type { InlineNode } from './types.ts';
+import { readNumber } from './dbrules.ts';
 import { fail } from './errors.ts';
 import { uuidv7 } from './ids.ts';
 import { plainText as inlinePlainText } from './richtext.ts';
@@ -219,17 +220,16 @@ function configOptions(config: Record<string, unknown>): Array<{ id: string; nam
   return out;
 }
 
-/** A number typed as text: sign, digits, decimal point; commas are thousands separators. null if not a number. */
+const CURRENCY_CODES = /^([+-]?)(rs|lkr|inr|usd|eur|gbp|aud|cad|sgd|aed|jpy)\.?/i;
+
+/** A number typed as text (readNumber). `loose` also reads amounts such as "Rs. 1,500" and "25%". */
 function parseNumberText(raw: string, loose: boolean): number | null {
   let s = raw.trim();
   if (loose) {
-    s = s.replace(/\s+/g, '').replace(CURRENCY_MARKS, '');
+    s = s.replace(/\s+/g, '').replace(CURRENCY_MARKS, '').replace(CURRENCY_CODES, '$1').replace(/\/[-=]$/, '');
     if (s.endsWith('%')) s = s.slice(0, -1);
   }
-  s = s.replace(/,/g, '');
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n + 0 : null; // + 0 turns -0 into 0
+  return readNumber(s);
 }
 
 function inlineIsEmpty(nodes: InlineNode[]): boolean {
@@ -576,8 +576,13 @@ export function convertValues(
         if (fromInstant) {
           day = t === '' ? null : localDayOfIso(t);
         } else {
-          const m = /^(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?)(?!\d)/.exec(t.trim());
+          const m = /^(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?)(?!\d)(?: → (\S+)$)?/.exec(t.trim());
           if (m && isDateString(m[1])) day = m[1];
+          // a span written out as text (plainText) comes back as a span
+          if (day !== null && isDateString(m![2]) && hasTime(m![2]!) === hasTime(day) && m![2]! >= day) {
+            out.set(k, { start: day, end: m![2] });
+            continue;
+          }
         }
         out.set(k, day === null ? null : { start: day, end: null });
       }
@@ -590,4 +595,22 @@ export function convertValues(
     default:
       return fail('invalid', 'Unknown property type.');
   }
+}
+
+/**
+ * How many values a change of type would lose or cut short: they come out empty, or read
+ * differently from what was there. Asked before the change, so the person can say no.
+ */
+export function countLost(from: Source, toType: PropertyType, values: Map<string, unknown>): { filled: number; lost: number } {
+  const filled = [...values].filter(([, v]) => plainText(from.type, from.config, v) !== '');
+  if ((COMPUTED_TYPES as readonly PropertyType[]).includes(from.type) || filled.length === 0) return { filled: filled.length, lost: 0 };
+  const to = convertValues(from, toType, values);
+  const plain = (s: string): string => s.replace(/[\s,]+/g, '').toLowerCase();
+  let lost = 0;
+  for (const [k, v] of filled) {
+    const now = to.values.get(k);
+    if (now === null || now === undefined) lost += 1;
+    else if (toType !== 'number' && toType !== 'checkbox' && plain(plainText(from.type, from.config, v)) !== plain(plainText(toType, to.config, now))) lost += 1;
+  }
+  return { filled: filled.length, lost };
 }

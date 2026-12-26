@@ -34,6 +34,8 @@ export interface GDriveState {
   lastUploadName: string | null;
   lastError: string | null;
   lastErrorAt: string | null;
+  /** A random name for this PC, so it only ever removes its own old copies from Drive. */
+  deviceId: string | null;
 }
 
 export interface GDriveSecrets {
@@ -52,6 +54,7 @@ export const DEFAULT_STATE: GDriveState = {
   lastUploadName: null,
   lastError: null,
   lastErrorAt: null,
+  deviceId: null,
 };
 
 function writeAtomic(file: string, data: string | Buffer): void {

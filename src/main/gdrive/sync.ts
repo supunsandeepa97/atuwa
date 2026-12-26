@@ -1,7 +1,7 @@
 // The Google Drive backup jobs: connect, passphrase, upload a backup copy, prune, list, restore.
 // Pure Node: Electron (safeStorage, the browser, the window reload) is passed in through deps, so
 // `node --test` runs all of it against the fake server.
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -121,7 +121,12 @@ function stampOf(localName: string): { stamp: string; iso: string } {
 const isCopy = (f: DriveFile): boolean => f.appProperties.atuwa === 'db' && f.name.startsWith(DB_PREFIX);
 const copyTime = (f: DriveFile): string => f.appProperties.createdAt || f.createdTime;
 const newestFirst = (a: DriveFile, b: DriveFile): number => (copyTime(a) !== copyTime(b) ? (copyTime(a) < copyTime(b) ? 1 : -1) : a.name < b.name ? 1 : -1);
-const fileObjectName = (sha256: string): string => `${FILE_PREFIX}${sha256}.enc`;
+/**
+ * A file's name in Drive: its content hash under the backup key. The plain hash would let Google
+ * tell whether a known file is among the notes.
+ */
+const fileObjectName = (sha256: string, key: BackupKey): string =>
+  `${FILE_PREFIX}${createHmac('sha256', Buffer.from(key.key, 'base64')).update(`atuwa-file:${sha256}`).digest('hex')}.enc`;
 
 /** What a database copy refers to: its attached files and its schema versions. */
 function readCopy(path: string): { files: { sha256: string; relPath: string }[]; versions: number[] } {
@@ -256,6 +261,14 @@ export function createGDrive(deps: GDriveDeps): GDrive {
 
   const tmp = (label: string): string => join(tmpDir, `${label}-${randomUUID()}`);
 
+  function deviceId(): string {
+    const known = store.readState().deviceId;
+    if (known) return known;
+    const id = randomUUID();
+    store.writeState({ deviceId: id });
+    return id;
+  }
+
   function needKey(): BackupKey {
     const k = store.readSecrets().key;
     if (!k || store.readState().keyState !== 'ready') throw new GDriveError(MESSAGES.needKey);
@@ -309,7 +322,7 @@ export function createGDrive(deps: GDriveDeps): GDrive {
       for (const f of info.files) {
         if (seen.has(f.sha256)) continue;
         seen.add(f.sha256);
-        const name = fileObjectName(f.sha256);
+        const name = fileObjectName(f.sha256, key);
         if (names.has(name)) continue; // D20: each file once
         const src = localFile(f.relPath);
         if (!src) {
@@ -323,7 +336,7 @@ export function createGDrive(deps: GDriveDeps): GDrive {
             skippedFiles += 1; // the file on disk is not what the database says: never upload it under that name
             continue;
           }
-          const made = await d.upload(out, { name, appProperties: { atuwa: 'file', sha256: f.sha256, enc: '1' } });
+          const made = await d.upload(out, { name, appProperties: { atuwa: 'file', enc: '1' } });
           remote.push(made);
           names.add(name);
         } finally {
@@ -337,6 +350,7 @@ export function createGDrive(deps: GDriveDeps): GDrive {
           name: dbName,
           appProperties: {
             atuwa: 'db',
+            device: deviceId(),
             createdAt: iso,
             schema: String(Math.max(0, ...info.versions)),
             enc: '1',
@@ -348,7 +362,9 @@ export function createGDrive(deps: GDriveDeps): GDrive {
         rmSync(out, { force: true });
       }
     }
-    const copies = remote.filter(isCopy).sort(newestFirst);
+    // each PC removes only copies it made itself: a new or empty PC must not push out another's
+    const mine = deviceId();
+    const copies = remote.filter((f) => isCopy(f) && (f.appProperties.device ?? mine) === mine).sort(newestFirst);
     let pruned = 0;
     for (const old of copies.slice(KEEP)) {
       await d.remove(old.id);
@@ -505,7 +521,9 @@ export function createGDrive(deps: GDriveDeps): GDrive {
           await d.download(keyObject.id, out);
           const key = await unlockWith(passphrase, readFileSync(out));
           store.writeSecrets({ key });
-          store.writeState({ keyState: 'ready', lastUploadName: null });
+          // On a new PC the notes are still empty and the person is about to restore: what is here
+          // now is not sent up as the newest copy. The next backup made on this PC is.
+          store.writeState({ keyState: 'ready', lastUploadName: deps.newestLocalBackup()?.name ?? null });
         } finally {
           rmSync(out, { force: true });
         }
@@ -513,7 +531,6 @@ export function createGDrive(deps: GDriveDeps): GDrive {
     } catch (err) {
       throw new GDriveError(describe(err));
     }
-    void autoUpload();
     return status();
   }
 
@@ -594,7 +611,7 @@ export function createGDrive(deps: GDriveDeps): GDrive {
               writeFileSync(target, readFileSync(already));
               continue;
             }
-            const obj = objects.get(fileObjectName(f.sha256));
+            const obj = objects.get(fileObjectName(f.sha256, key));
             if (!obj) {
               missingFiles += 1;
               continue;
