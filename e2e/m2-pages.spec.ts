@@ -100,16 +100,22 @@ test('sidebar: nest without limit, rename, favourite, duplicate, reorder, move t
   await row(page, c).focus();
   await page.keyboard.press('Alt+Shift+ArrowUp');
   await expect.poll(order).toEqual(['Alpha', 'Bravo renamed', 'Charlie', 'Bravo renamed (copy)']);
+  // the keys act on the tree as it is drawn, so each step waits for it as a person would
+  const drawn = () => page.getByTestId('tree-row').and(page.locator('[aria-level="1"]')).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.pageId));
+  await expect.poll(async () => (await drawn()).slice(0, 3)).toEqual([a, b, c]);
   await rowMenu(page, a, 'moveDown');
   await expect.poll(order).toEqual(['Bravo renamed', 'Alpha', 'Charlie', 'Bravo renamed (copy)']);
+  await expect.poll(async () => (await drawn()).slice(0, 3)).toEqual([b, a, c]);
 
   // nest by keyboard: Alt+Shift+Right puts Charlie inside Alpha (the page above it)
   await row(page, c).focus();
   await page.keyboard.press('Alt+Shift+ArrowRight');
   await expect.poll(() => byTitle(dataDir, 'Charlie').parent_id).toBe(a);
+  await expect(row(page, c)).toHaveAttribute('aria-level', '2');
   await row(page, c).focus();
   await page.keyboard.press('Alt+Shift+ArrowLeft');
   await expect.poll(() => byTitle(dataDir, 'Charlie').parent_id).toBe(null);
+  await expect(row(page, c)).toHaveAttribute('aria-level', '1');
 
   // move to: Charlie into Bravo renamed; Alpha's own sub-page is refused for Alpha
   await rowMenu(page, a, 'moveTo');
