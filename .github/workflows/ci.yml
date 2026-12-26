@@ -41,7 +41,7 @@ jobs:
           - { os: ubuntu-latest, of: 4, shard: 3 }
           - { os: ubuntu-latest, of: 4, shard: 4 }
           - { os: macos-latest, of: 3, shard: 1 }
-          - { os: macos-latest, of: 3, shard: 2 }
+          - { os: macos-15-intel, of: 3, shard: 2 }
           - { os: macos-latest, of: 3, shard: 3 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
