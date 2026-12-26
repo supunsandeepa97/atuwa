@@ -1,0 +1,14 @@
+node_modules/
+out/
+dist/
+dist-*/
+e2e/.results/
+e2e/.shots/
+e2e/scratch/
+*.log
+.env*
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db

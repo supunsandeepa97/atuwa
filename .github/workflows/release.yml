@@ -1,0 +1,64 @@
+name: Release
+# Push a tag such as v0.1.0. Builds the installer and makes a DRAFT release to check and publish by hand.
+on:
+  push:
+    tags: ['v*']
+  # by hand: builds and checks the installer, makes no release
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: The tag must match package.json
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+      - run: npm ci --ignore-scripts
+      - run: npx install-electron
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:unit
+      # puts Atuwa's own icon and details into the exe, which the default local build leaves out
+      - run: npx electron-vite build
+      - run: npx electron-builder --win nsis --config.win.signAndEditExecutable=true --publish never
+      - name: Install it, start it, uninstall it
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/Atuwa-Setup-*.exe
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter Atuwa.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Atuwa.exe was not installed' }
+          $exe.VersionInfo | Format-List ProductName, FileVersion, LegalCopyright
+          if ($exe.VersionInfo.ProductName -ne 'Atuwa') { throw 'The exe does not carry the app name' }
+          foreach ($f in 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'LICENSES.chromium.html') { if (-not (Test-Path (Join-Path $exe.DirectoryName $f))) { throw "$f is missing" } }
+          $app = Start-Process $exe.FullName -PassThru
+          Start-Sleep 15
+          if ($app.HasExited) { throw "The app closed by itself ($($app.ExitCode))" }
+          if (-not (Test-Path "$env:APPDATA/Atuwa/notes.db")) { throw 'No notes file in APPDATA/Atuwa' }
+          $app.CloseMainWindow() | Out-Null
+          if (-not $app.WaitForExit(15000)) { throw 'The app did not close' }
+          $un = Get-ChildItem $exe.DirectoryName -Filter 'Uninstall*.exe' | Select-Object -First 1
+          Start-Process $un.FullName -ArgumentList '/S' -Wait
+          Start-Sleep 5
+          if (-not (Test-Path "$env:APPDATA/Atuwa/notes.db")) { throw 'Uninstalling removed the notes' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: installer, path: dist/Atuwa-Setup-*.exe, retention-days: 7 }
+      - name: Checksum and draft release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum Atuwa-Setup-*.exe > SHA256SUMS.txt
+          { echo 'The installer is not code-signed yet. See the README before you install.'; echo; echo 'SHA-256:'; echo '```'; cat SHA256SUMS.txt; echo '```'; } > notes.md
+          gh release create "$GITHUB_REF_NAME" Atuwa-Setup-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --draft --title "Atuwa $GITHUB_REF_NAME" --notes-file notes.md

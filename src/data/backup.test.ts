@@ -1,0 +1,120 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { openDatabase } from './db.ts';
+import type { Ctx } from './context.ts';
+import { isDataError } from './errors.ts';
+import { backupNow, listBackups } from './backup.ts';
+
+const BASE = path.join(os.tmpdir(), 'notesapp-tests');
+
+function setup() {
+  fs.mkdirSync(BASE, { recursive: true });
+  const dataDir = fs.mkdtempSync(path.join(BASE, 'backup-'));
+  const db = openDatabase(path.join(dataDir, 'notes.db'));
+  const clock = { t: Date.parse('2026-11-29T10:15:30.000Z') };
+  const ctx: Ctx = { db, now: () => new Date(clock.t), dataDir };
+  return { db, ctx, clock, dataDir };
+}
+
+test('backupNow writes a readable copy named from the clock, plus the files', () => {
+  const { db, ctx, dataDir } = setup();
+  db.prepare("insert into pages (id, title, position, created_at, updated_at) values ('p1', 'Backed up', 'a0', 'x', 'x')").run();
+  fs.mkdirSync(path.join(dataDir, 'files', 'ab'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'files', 'ab', 'one.png'), 'ONE');
+  fs.mkdirSync(path.join(dataDir, 'files', '_unused'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'files', '_unused', '20260101_x.png'), 'PARKED');
+
+  const r = backupNow(ctx);
+  assert.equal(r.path, path.join(dataDir, 'backups', 'notes-20261129-101530.db'));
+  assert.equal(r.removed, 0);
+  const copy = openDatabase(r.path);
+  assert.equal(copy.prepare("select title from pages where id = 'p1'").get<{ title: string }>()!.title, 'Backed up');
+  copy.close();
+
+  assert.equal(fs.readFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'one.png'), 'utf8'), 'ONE');
+  assert.ok(!fs.existsSync(path.join(dataDir, 'backups', 'files', '_unused')), '_unused is not backed up');
+
+  // copy-if-missing: an existing backup copy is not overwritten, a new file is added
+  fs.writeFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'one.png'), 'KEEP');
+  fs.writeFileSync(path.join(dataDir, 'files', 'ab', 'two.png'), 'TWO');
+  clock_advance(ctx, 1000);
+  backupNow(ctx);
+  assert.equal(fs.readFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'one.png'), 'utf8'), 'KEEP');
+  assert.equal(fs.readFileSync(path.join(dataDir, 'backups', 'files', 'ab', 'two.png'), 'utf8'), 'TWO');
+  db.close();
+});
+
+function clock_advance(ctx: Ctx, ms: number) {
+  const t = ctx.now().getTime() + ms;
+  ctx.now = () => new Date(t);
+}
+
+test('same second: -2, -3 are added; the backups folder itself is never listed as a backup', () => {
+  const { db, ctx, dataDir } = setup();
+  const a = backupNow(ctx);
+  const b = backupNow(ctx);
+  const c = backupNow(ctx);
+  assert.deepEqual([a, b, c].map((r) => path.basename(r.path)), ['notes-20261129-101530.db', 'notes-20261129-101530-2.db', 'notes-20261129-101530-3.db']);
+  assert.deepEqual(listBackups(ctx).map((x) => x.name), ['notes-20261129-101530-3.db', 'notes-20261129-101530-2.db', 'notes-20261129-101530.db']);
+  fs.writeFileSync(path.join(dataDir, 'backups', 'notes.txt'), 'not a backup');
+  assert.equal(listBackups(ctx).length, 3);
+  db.close();
+});
+
+test('a quote in the folder name does not break VACUUM INTO', () => {
+  fs.mkdirSync(BASE, { recursive: true });
+  const dataDir = fs.mkdtempSync(path.join(BASE, "it's-"));
+  const db = openDatabase(path.join(dataDir, 'notes.db'));
+  const ctx: Ctx = { db, now: () => new Date('2026-11-29T00:00:00.000Z'), dataDir };
+  const r = backupNow(ctx);
+  assert.ok(fs.existsSync(r.path));
+  db.close();
+});
+
+test('retention: keep = 2 removes the oldest; listBackups is newest first with sizes', () => {
+  const { db, ctx, dataDir } = setup();
+  const removed: number[] = [];
+  const paths: string[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const r = backupNow(ctx, 2);
+    removed.push(r.removed);
+    paths.push(r.path);
+    clock_advance(ctx, 1000);
+  }
+  assert.deepEqual(removed, [0, 0, 1, 1]);
+  assert.ok(!fs.existsSync(paths[0]) && !fs.existsSync(paths[1]));
+  assert.ok(fs.existsSync(paths[2]) && fs.existsSync(paths[3]));
+  const list = listBackups(ctx);
+  assert.deepEqual(list.map((x) => x.path), [paths[3], paths[2]]);
+  assert.equal(list[0].name, 'notes-20261129-101533.db');
+  assert.equal(list[0].createdAt, '2026-11-29T10:15:33.000Z');
+  assert.ok(list[0].sizeBytes > 0);
+  assert.ok(fs.existsSync(path.join(dataDir, 'notes.db')), 'the live database is never touched');
+  db.close();
+});
+
+test('retention counts -2 copies in time order', () => {
+  const { db, ctx } = setup();
+  backupNow(ctx, 2); // 101530
+  backupNow(ctx, 2); // 101530-2
+  const r = backupNow(ctx, 2); // 101530-3 -> the plain 101530 is oldest
+  assert.equal(r.removed, 1);
+  assert.deepEqual(listBackups(ctx).map((x) => x.name), ['notes-20261129-101530-3.db', 'notes-20261129-101530-2.db']);
+  db.close();
+});
+
+test('backup needs a data folder', () => {
+  const db = openDatabase(':memory:');
+  const ctx: Ctx = { db, now: () => new Date(), dataDir: null };
+  assert.throws(() => backupNow(ctx), (e) => isDataError(e, 'invalid'));
+  assert.throws(() => listBackups(ctx), (e) => isDataError(e, 'invalid'));
+});
+
+test('listBackups with no backups folder is empty', () => {
+  const { db, ctx } = setup();
+  assert.deepEqual(listBackups(ctx), []);
+  db.close();
+});

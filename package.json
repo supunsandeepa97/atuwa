@@ -1,0 +1,103 @@
+{
+  "name": "atuwa",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Atuwa: a free, open-source notes app that keeps your pages and databases on your own computer.",
+  "license": "GPL-3.0-or-later",
+  "author": "Atuwa contributors",
+  "homepage": "https://github.com/supunsandeepa97/atuwa",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/supunsandeepa97/atuwa.git"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"src/data/**/*.test.ts\"",
+    "test:unit": "node --test \"src/main/**/*.test.ts\" \"src/renderer/**/*.test.ts\"",
+    "test:e2e": "electron-vite build && playwright test",
+    "dist": "electron-vite build && electron-builder --win nsis",
+    "dist:dir": "electron-vite build && electron-builder --win --dir",
+    "notices": "node scripts/notices.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  },
+  "dependencies": {
+    "@blocknote/core": "0.57.0",
+    "@blocknote/mantine": "0.57.0",
+    "@blocknote/react": "0.57.0",
+    "@blocknote/xl-multi-column": "0.57.0",
+    "@dnd-kit/core": "6.3.1",
+    "@mantine/core": "9.8.3",
+    "@mantine/hooks": "9.8.3",
+    "katex": "0.19.2",
+    "lucide-react": "1.84.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "main": "./out/main/index.js",
+  "build": {
+    "appId": "io.github.supunsandeepa97.atuwa",
+    "productName": "Atuwa",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "electronVersion": "45.5.0",
+    "electronDist": "node_modules/electron/dist",
+    "forceCodeSigning": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "forceCodeSigning": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true
+    },
+    "copyright": "Copyright (c) 2026 Atuwa contributors. GPL-3.0-or-later.",
+    "extraFiles": [
+      "LICENSE",
+      "THIRD-PARTY-NOTICES.txt"
+    ],
+    "publish": null,
+    "artifactName": "Atuwa-Setup-${version}.${ext}"
+  }
+}
