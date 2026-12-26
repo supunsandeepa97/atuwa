@@ -380,7 +380,7 @@ function SettingsWindow() {
         onKeyDown={onKeyDown}
         className="flex h-(--tk-modal-settings-height) max-h-4/5 w-(--tk-modal-settings-width) max-w-9/10 overflow-hidden rounded-xl border border-border bg-surface-raised shadow-modal"
       >
-        <nav className="flex w-48 shrink-0 flex-col gap-0.5 border-e border-border bg-surface p-2" aria-label={s.title}>
+        <nav className="flex w-48 max-w-2/5 shrink-0 flex-col overflow-y-auto gap-0.5 border-e border-border bg-surface p-2" aria-label={s.title}>
           <h2 id={titleId} className="m-0 px-2 pt-1 pb-2 text-lg text-fg">
             {s.title}
           </h2>

@@ -232,7 +232,7 @@ function SearchPanel() {
         aria-label={t.shell.search.dialogLabel}
         data-testid="search-dialog"
         onKeyDown={onPanelKeyDown}
-        className="mt-24 flex max-h-(--tk-modal-max-height-pct) w-(--tk-modal-search-width) max-w-9/10 flex-col rounded-lg border border-border bg-surface-raised shadow-modal"
+        className="mt-[min(6rem,10vh)] flex max-h-(--tk-modal-max-height-pct) w-(--tk-modal-search-width) max-w-9/10 flex-col rounded-lg border border-border bg-surface-raised shadow-modal"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
           <Search size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-faint" />

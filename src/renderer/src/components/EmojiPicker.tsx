@@ -80,10 +80,10 @@ export function EmojiPicker({ anchor, onPick, onRemove, onClose }: EmojiPickerPr
       role="dialog"
       aria-label={e.dialog}
       data-testid="emoji-picker"
-      className="fixed z-(--tk-z-popover) w-88 rounded-lg border border-border bg-surface-raised p-2 shadow-pop"
+      className="fixed z-(--tk-z-popover) flex max-h-[calc(100vh-16px)] w-88 flex-col rounded-lg border border-border bg-surface-raised p-2 shadow-pop"
       style={{ top: Math.max(8, Math.min(r.bottom + 4, window.innerHeight - 340)), left: Math.max(8, Math.min(r.left, window.innerWidth - 360)) }}
     >
-      <div className="mb-2 flex gap-2">
+      <div className="mb-2 flex shrink-0 gap-2">
         <input
           autoFocus
           role="combobox"
@@ -108,7 +108,7 @@ export function EmojiPicker({ anchor, onPick, onRemove, onClose }: EmojiPickerPr
       {list.length === 0 ? (
         <p className="px-1 py-2 text-sm text-faint">{e.none}</p>
       ) : (
-        <div id={`${id}-grid`} role="grid" aria-label={e.grid} className="grid max-h-64 grid-cols-8 overflow-y-auto">
+        <div id={`${id}-grid`} role="grid" aria-label={e.grid} className="grid max-h-64 min-h-0 grid-cols-8 overflow-y-auto">
           {Array.from({ length: Math.ceil(list.length / COLS) }, (_, row) => (
             <div role="row" key={row} className="contents">
               {list.slice(row * COLS, row * COLS + COLS).map(([emoji, n], col) => {

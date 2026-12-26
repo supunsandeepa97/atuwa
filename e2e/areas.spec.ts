@@ -202,9 +202,33 @@ test('at the largest zoom, in the smallest window, nothing is cut off and the pa
     });
     expect(Math.min(r.left, r.top, r.right, r.bottom), `${open} ${JSON.stringify(r)}`).toBeGreaterThanOrEqual(0);
     expect(r.sideways, `${open} ${JSON.stringify(r)}`).toBeLessThanOrEqual(1);
+    if (open === 'Control+p') {
+      // the list still has room for a result
+      await expect.poll(() => box.getByRole('option').first().evaluate((el) => {
+        const o = el.getBoundingClientRect(); const list = el.closest('[role="listbox"]')!.parentElement!.getBoundingClientRect();
+        return Math.min(o.bottom, list.bottom) - Math.max(o.top, list.top);
+      })).toBeGreaterThan(16);
+    }
+    if (open === 'Control+,') {
+      // every section can be reached, also those below the edge
+      const tabs = box.locator('nav button');
+      await tabs.last().scrollIntoViewIfNeeded();
+      const seen = await tabs.last().evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(b.left + 8, b.top + b.height / 2));
+      });
+      expect(seen).toBe(true);
+    }
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
+  await page.getByTestId('page-menu-button').click();
+  const menu = page.getByRole('menu').locator('..');
+  await expect.poll(() => menu.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return Math.min(b.left, b.top, window.innerWidth - b.right, window.innerHeight - b.bottom);
+  })).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press('Escape');
   await closeApp(run);
 });
 

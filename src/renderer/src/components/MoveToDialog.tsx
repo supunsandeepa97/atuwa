@@ -120,7 +120,7 @@ function Picker({ pageId, onPick }: { pageId: string; onPick?: (targetPageId: st
         aria-modal="true"
         aria-label={heading}
         data-testid="move-to"
-        className="flex max-h-[80vh] w-(--tk-modal-moveto-width) flex-col rounded-xl border border-border bg-surface-raised shadow-modal"
+        className="flex max-h-[80vh] w-(--tk-modal-moveto-width) max-w-9/10 flex-col rounded-xl border border-border bg-surface-raised shadow-modal"
       >
         <div className="border-b border-border p-4 pb-3">
           <p className="mb-2 text-lg text-fg">{heading}</p>

@@ -113,11 +113,11 @@ export function Menu({ label, items, anchor, onClose, footer, testId }: MenuProp
     <div
       ref={ref}
       data-testid={testId}
-      className="fixed z-(--tk-z-popover) w-(--tk-menu-width) rounded-lg border border-border bg-surface-raised p-1 shadow-pop"
+      className="fixed z-(--tk-z-popover) flex max-h-[calc(100vh-16px)] w-(--tk-menu-width) flex-col rounded-lg border border-border bg-surface-raised p-1 shadow-pop"
       style={{ top: pos.top, left: pos.left }}
       onKeyDown={onKeyDown}
     >
-      <div role="menu" aria-label={label} className="max-h-(--tk-menu-max-height) overflow-y-auto">
+      <div role="menu" aria-label={label} className="max-h-(--tk-menu-max-height) min-h-0 overflow-y-auto">
         {items.map((it, i) => {
           if (it.kind === 'separator') return <div key={`sep${i}`} role="separator" className="my-1 h-px bg-border" />;
           if (it.kind === 'label') {
@@ -156,7 +156,7 @@ export function Menu({ label, items, anchor, onClose, footer, testId }: MenuProp
           );
         })}
       </div>
-      {footer ? <div className="border-t border-border px-2 pt-1 pb-1 text-xs text-faint">{footer}</div> : null}
+      {footer ? <div className="shrink-0 border-t border-border px-2 pt-1 pb-1 text-xs text-faint">{footer}</div> : null}
     </div>,
     document.body,
   );

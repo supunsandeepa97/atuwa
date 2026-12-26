@@ -46,7 +46,8 @@ export async function slash(page: Page, query: string, label: string): Promise<v
 /** Hovers a block, clicks its grip and waits for the block menu. */
 export async function openBlockMenu(page: Page, text: string): Promise<void> {
   const block = page.locator('.bn-editor .bn-block-outer').filter({ hasText: text }).last();
-  // scrolled into view first: a scroll takes the grip away until the mouse moves again
+  // A scroll takes the grip away until the mouse moves again. The scroll event can come after the
+  // robot's one mouse move, so the block is brought into view first; a hand would simply move on.
   await block.locator('.bn-block-content').first().scrollIntoViewIfNeeded();
   await page.waitForTimeout(100);
   await block.locator('.bn-block-content').first().hover();
