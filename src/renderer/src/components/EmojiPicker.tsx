@@ -1,6 +1,6 @@
 // Our own emoji picker for page icons: a search box and a grid. The emoji are Unicode characters
 // drawn by the system font; the names are plain English for search and for screen readers.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../strings/index.ts';
@@ -39,6 +39,7 @@ export function EmojiPicker({ anchor, onPick, onRemove, onClose }: EmojiPickerPr
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+  const id = useId();
   const r = anchor.getBoundingClientRect();
   const list = useMemo(() => {
     const q = text.trim().toLowerCase();
@@ -46,6 +47,7 @@ export function EmojiPicker({ anchor, onPick, onRemove, onClose }: EmojiPickerPr
   }, [text]);
 
   useEffect(() => setActive(0), [text]);
+  useEffect(() => document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: 'nearest' }), [id, active, list]);
   useEffect(() => {
     const onDown = (ev: MouseEvent): void => {
       if (ref.current && !ref.current.contains(ev.target as Node) && !anchor.contains(ev.target as Node)) onClose();
@@ -75,11 +77,16 @@ export function EmojiPicker({ anchor, onPick, onRemove, onClose }: EmojiPickerPr
       aria-label={e.dialog}
       data-testid="emoji-picker"
       className="fixed z-(--tk-z-popover) w-88 rounded-lg border border-border bg-surface-raised p-2 shadow-pop"
-      style={{ top: Math.min(r.bottom + 4, window.innerHeight - 340), left: Math.min(r.left, window.innerWidth - 360) }}
+      style={{ top: Math.max(8, Math.min(r.bottom + 4, window.innerHeight - 340)), left: Math.max(8, Math.min(r.left, window.innerWidth - 360)) }}
     >
       <div className="mb-2 flex gap-2">
         <input
           autoFocus
+          role="combobox"
+          aria-expanded={list.length > 0}
+          aria-haspopup="grid"
+          aria-controls={`${id}-grid`}
+          aria-activedescendant={list[active] ? `${id}-${active}` : undefined}
           aria-label={e.search}
           placeholder={e.search}
           data-testid="emoji-search"
@@ -95,7 +102,7 @@ export function EmojiPicker({ anchor, onPick, onRemove, onClose }: EmojiPickerPr
       {list.length === 0 ? (
         <p className="px-1 py-2 text-sm text-faint">{e.none}</p>
       ) : (
-        <div role="grid" aria-label={e.grid} className="grid max-h-64 grid-cols-8 overflow-y-auto">
+        <div id={`${id}-grid`} role="grid" aria-label={e.grid} className="grid max-h-64 grid-cols-8 overflow-y-auto">
           {Array.from({ length: Math.ceil(list.length / COLS) }, (_, row) => (
             <div role="row" key={row} className="contents">
               {list.slice(row * COLS, row * COLS + COLS).map(([emoji, n], col) => {
@@ -104,6 +111,7 @@ export function EmojiPicker({ anchor, onPick, onRemove, onClose }: EmojiPickerPr
                   <button
                     type="button"
                     role="gridcell"
+                    id={`${id}-${i}`}
                     key={emoji}
                     aria-label={n}
                     aria-selected={i === active}

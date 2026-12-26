@@ -1,6 +1,5 @@
 // The block menu: opens from the block handle (the dotted grip left of a block).
 // Turn into, colour, duplicate, move up and down, move to another page, delete.
-import { useEffect, useState } from 'react';
 import { SideMenuExtension } from '@blocknote/core/extensions';
 import {
   BlockColorsItem,
@@ -13,10 +12,7 @@ import {
   useExtensionState,
   usePortalElement,
 } from '@blocknote/react';
-import { FileText } from 'lucide-react';
-import type { PageSummary } from '../../../data/types.ts';
-import { call } from '../lib/bridge.ts';
-import { UNTITLED } from '../state/app.ts';
+import { openBlockMove } from '../state/app.ts';
 import { t } from '../strings/index.ts';
 import type { NotesEditor } from './schema.tsx';
 
@@ -60,36 +56,6 @@ export function moveBlock(editor: NotesEditor, blockId: string, dir: 'up' | 'dow
     editor.removeBlocks([blockId]);
     editor.insertBlocks([block as never], other.id, dir === 'up' ? 'before' : 'after');
   });
-}
-
-function MoveToPageItems({ onPick, currentPageId }: { onPick: (pageId: string) => void; currentPageId: string }) {
-  const Components = useComponentsContext()!;
-  const [pages, setPages] = useState<PageSummary[] | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void call('page.suggest', { text: '', limit: 20 }).then((list) => {
-      if (alive) setPages(list.filter((p) => p.id !== currentPageId));
-    });
-    return () => {
-      alive = false;
-    };
-  }, [currentPageId]);
-  if (pages === null) return <Components.Generic.Menu.Label>{t.editor.blockMenu.moveToSearch}</Components.Generic.Menu.Label>;
-  if (pages.length === 0) return <Components.Generic.Menu.Item disabled>{t.editor.blockMenu.moveToNone}</Components.Generic.Menu.Item>;
-  return (
-    <>
-      {pages.map((p) => (
-        <Components.Generic.Menu.Item
-          key={p.id}
-          className="bn-menu-item"
-          icon={<span aria-hidden="true">{p.iconEmoji ?? <FileText size={16} strokeWidth={1.75} />}</span>}
-          onClick={() => onPick(p.id)}
-        >
-          <span data-testid="move-to-target">{p.title === '' ? UNTITLED : p.title}</span>
-        </Components.Generic.Menu.Item>
-      ))}
-    </>
-  );
 }
 
 export function makeBlockMenu(opts: { pageId: string; moveToPage: (blockIds: string[], targetPageId: string) => Promise<void> }) {
@@ -150,13 +116,17 @@ export function makeBlockMenu(opts: { pageId: string; moveToPage: (blockIds: str
         <Components.Generic.Menu.Item className="bn-menu-item" onClick={() => moveBlock(editor, block.id, 'down')}>
           <span data-testid="block-menu-down">{m.moveDown}</span>
         </Components.Generic.Menu.Item>
-        {block.type !== 'childPage' && block.type !== 'childDatabase'
-          ? sub(
-              m.moveTo,
-              'block-menu-move-to',
-              <MoveToPageItems currentPageId={opts.pageId} onPick={(target) => void opts.moveToPage(targets(editor, block).filter((b) => b.type !== 'childPage' && b.type !== 'childDatabase').map((b) => b.id), target)} />,
-            )
-          : null}
+        {block.type !== 'childPage' && block.type !== 'childDatabase' ? (
+          <Components.Generic.Menu.Item
+            className="bn-menu-item"
+            onClick={() => {
+              const ids = targets(editor, block).filter((b) => b.type !== 'childPage' && b.type !== 'childDatabase').map((b) => b.id);
+              openBlockMove({ fromPageId: opts.pageId, run: (target) => void opts.moveToPage(ids, target) });
+            }}
+          >
+            <span data-testid="block-menu-move-to">{m.moveTo}</span>
+          </Components.Generic.Menu.Item>
+        ) : null}
         <RemoveBlockItem>
           <span data-testid="block-menu-delete">{m.delete}</span>
         </RemoveBlockItem>

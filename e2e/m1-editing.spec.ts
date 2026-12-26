@@ -192,7 +192,7 @@ test('block menu: turn into, colour, duplicate, move up and down, move to page, 
   // move to another page
   await openBlockMenu(page, 'Leaving');
   await page.getByTestId('block-menu-move-to').click();
-  await page.getByTestId('move-to-target').filter({ hasText: 'Target' }).click();
+  await page.getByTestId('move-to-option').filter({ hasText: 'Target' }).click();
   await expect(editorBlocks(page, 'paragraph').filter({ hasText: 'Leaving' })).toHaveCount(0);
   await saved(page);
   // keep typing on the source page: saves still work after the move

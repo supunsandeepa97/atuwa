@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Home } from './components/Home.tsx';
 import { MoveToDialog } from './components/MoveToDialog.tsx';
+import { AppNotice } from './components/AppNotice.tsx';
 import { PageTopBar } from './components/PageTopBar.tsx';
 import { PageView } from './components/PageView.tsx';
 import { copyPageLink, quickNote } from './lib/pageActions.ts';
@@ -18,7 +19,7 @@ import { call, onEvent } from './lib/bridge.ts';
 import { resetWindowDim } from './lib/windowDim.tsx';
 import { t } from './strings/index.ts';
 import {
-  closeTab, cycleTab, getAppState, goBack, goForward, goToTab, initWindow, newTab, openCreatedPage, reopenClosedTab, saveOpenPage, saveSession,
+  attempt, closeTab, cycleTab, getAppState, goBack, goForward, goToTab, initWindow, newTab, openCreatedPage, openPage, reopenClosedTab, saveOpenPage, saveSession,
   setSearchOpen, setSettingsOpen, setSidebarCollapsed, useAppState, wireEvents,
 } from './state/app.ts';
 
@@ -83,6 +84,9 @@ export function App() {
         .then((ok) => window.notes.flushed(round, ok));
     });
 
+    // a link to a page of this app was clicked (in a page, or "open" in the little link bar)
+    const offLink = onEvent('app.openPage', ({ pageId: id }) => void openPage(id));
+
     const onKey = (e: KeyboardEvent): void => {
       const plain = e.ctrlKey && !e.shiftKey && !e.altKey;
       const zoom = zoomStep(e);
@@ -118,18 +122,19 @@ export function App() {
         setSidebarCollapsed(!getAppState().sidebarCollapsed);
       } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyN') {
         e.preventDefault();
-        void quickNote();
+        void attempt(quickNote);
       } else if (plain && e.code === 'KeyL') {
         const open = getAppState().pageId;
         if (open !== null) {
           e.preventDefault();
-          void copyPageLink(open);
+          void attempt(() => copyPageLink(open));
         }
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => {
       offFlush();
+      offLink();
       window.removeEventListener('keydown', onKey, true);
     };
   }, []);
@@ -139,7 +144,7 @@ export function App() {
       <TabStrip />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
-        <main className="min-w-0 flex-1 overflow-y-auto" aria-label={t.shell.app.pageLandmark} role="tabpanel">
+        <main className="min-w-0 flex-1 overflow-y-auto" aria-label={t.shell.app.pageLandmark}>
           {!ready ? null : home ? (
             <>
               <PageTopBar pageId={null} />
@@ -159,6 +164,7 @@ export function App() {
       <TrashPanel />
       <MoveToDialog />
       <SettingsDialog />
+      <AppNotice />
       {leaveAsk !== null ? (
         <ConfirmDialog
           title={t.editor.frame.leaveTitle}

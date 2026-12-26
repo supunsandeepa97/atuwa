@@ -130,7 +130,7 @@ test('pasted plain text keeps every character', async () => {
   await paste(page, 'one\ntwo');
   await saved(page);
   await expect(editorBlocks(page, 'table')).toHaveCount(1);
-  await expect(editorBlocks(page, 'table').locator('tr')).toHaveCount(3);
+  await expect(editorBlocks(page, 'table').locator('tr')).toHaveCount(2); // as many as before
   await expect(editorBlocks(page, 'table').locator('td, th').first()).toContainText('two');
   expect(readDb(dataDir, "select id from blocks where page_id = ? and type = 'table'", table)).toHaveLength(1);
   await closeApp(run);

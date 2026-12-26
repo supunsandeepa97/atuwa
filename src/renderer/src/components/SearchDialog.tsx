@@ -100,6 +100,11 @@ function SearchPanel() {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
+  // What the list on screen answers. Enter pressed before the answer to the words in the box is there
+  // waits for it: it used to open the first hit of the words typed before.
+  const answered = useRef<string | null>(null);
+  const enterWaits = useRef(false);
+  const asked = JSON.stringify([text.trim(), titleOnly, inPage, edited, sort]);
   const listId = useId();
   const optionId = (i: number) => `${listId}-opt-${i}`;
 
@@ -114,16 +119,18 @@ function SearchPanel() {
   useEffect(() => {
     const query = text.trim();
     const mine = ++seq.current;
+    enterWaits.current = false;
     const run = async () => {
+      let found: Hit[] = [];
       try {
         if (query === '') {
           const pages = await call('page.recent', { limit: 8 });
           if (mine !== seq.current) return;
-          setHits(pages.map((p) => ({ key: p.id, pageId: p.id, title: p.title, iconEmoji: p.iconEmoji, snippet: null, blockId: null })));
+          found = pages.map((p) => ({ key: p.id, pageId: p.id, title: p.title, iconEmoji: p.iconEmoji, snippet: null, blockId: null }));
           setMode('recent');
         } else {
           const from = editedFrom(edited);
-          const found = await call('search.query', {
+          const rows = await call('search.query', {
             text: query,
             limit: 30,
             sort,
@@ -132,21 +139,24 @@ function SearchPanel() {
             ...(from !== undefined ? { from } : {}),
           });
           if (mine !== seq.current) return;
-          setHits(
-            found.map((r) => ({
+          found = rows.map((r) => ({
               key: `${r.pageId}:${r.blockId ?? 'title'}`,
               pageId: r.pageId,
               title: r.title,
               iconEmoji: r.iconEmoji,
               snippet: r.blockId === null ? null : r.snippet,
               blockId: r.blockId,
-            })),
-          );
+            }));
           setMode('results');
         }
+        setHits(found);
+        answered.current = asked;
         setAnsweredFor(query);
         setActive(0);
         setError(null);
+        const first = found[0];
+        if (enterWaits.current && first) open(first);
+        enterWaits.current = false;
       } catch (err) {
         if (mine === seq.current) setError(messageOf(err));
       }
@@ -173,6 +183,10 @@ function SearchPanel() {
       setActive((i) => (i + step) % hits.length);
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      if (answered.current !== asked) {
+        enterWaits.current = true;
+        return;
+      }
       const hit = hits[active];
       if (hit) open(hit);
     }

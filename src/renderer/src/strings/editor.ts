@@ -98,6 +98,8 @@ export const editorEn = {
     missing: 'The stored file is missing',
     videoBroken: (name: string) => `${name === '' ? 'This video' : name} cannot be played here.`,
     failed: 'The file could not be added.',
+    addFailed: (name: string, why: string) => `${name === '' ? 'The file' : name} could not be added. ${why}`,
+    width: (px: number) => `${px} pixels wide`,
     pdfLabel: 'PDF',
     size: (bytes: number) =>
       bytes < 1024 ? `${bytes} bytes` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`,
@@ -144,8 +146,7 @@ export const editorEn = {
     moveUp: 'Move up',
     moveDown: 'Move down',
     moveTo: 'Move to page',
-    moveToSearch: 'Page to move to',
-    moveToNone: 'No other pages',
+    moveToTitle: 'Move to page',
     moveFailed: 'The block could not be moved.',
   },
   tableMenu: {

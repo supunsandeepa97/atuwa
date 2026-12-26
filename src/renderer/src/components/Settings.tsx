@@ -8,7 +8,7 @@ import { call } from '../lib/bridge.ts';
 import { setStartup, setTextSize, setTheme, STARTUPS, TEXT_SIZES, THEMES, usePrefs } from '../lib/prefs.ts';
 import { BrandMark } from './BrandMark.tsx';
 import { t } from '../strings/index.ts';
-import { saveOpenPage, saveSession, setSettingsOpen, useAppState } from '../state/app.ts';
+import { attempt, saveOpenPage, saveSession, setSettingsOpen, useAppState } from '../state/app.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { WindowDim } from '../lib/windowDim.tsx';
 import { GoogleDriveSection } from './GoogleDriveSection.tsx';
@@ -127,13 +127,13 @@ function Appearance() {
       <Row>
         <span className="text-sm text-fg">{s.zoom.label}</span>
         <div className="flex items-center gap-2">
-          <button type="button" className={buttonClass} aria-label={s.zoom.out} onClick={() => void step(-1)}>
+          <button type="button" className={buttonClass} aria-label={s.zoom.out} onClick={() => void attempt(() => step(-1))}>
             −
           </button>
           <span className="min-w-12 text-center text-sm text-muted" data-testid="zoom-value">
             {zoom === null ? '' : s.zoom.value(Math.round(zoom * 100))}
           </span>
-          <button type="button" className={buttonClass} aria-label={s.zoom.in} onClick={() => void step(1)}>
+          <button type="button" className={buttonClass} aria-label={s.zoom.in} onClick={() => void attempt(() => step(1))}>
             +
           </button>
           <button type="button" className={buttonClass} onClick={() => void step(0)}>
@@ -180,9 +180,9 @@ function Backups() {
     setBusy(true);
     setError(null);
     try {
-      await saveOpenPage();
+      const whole = await saveOpenPage();
       await call('backup.now');
-      setMessage(s.made);
+      setMessage(whole ? s.made : s.madeWithout);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -196,7 +196,8 @@ function Backups() {
     setBusy(true);
     setError(null);
     try {
-      await saveOpenPage();
+      // words that could not be saved would be gone after the restore, and not in its safety backup
+      if (!(await saveOpenPage())) throw new Error(t.desktop.settings.unsavedFirst);
       await saveSession();
       await call('backup.restore', { name: row.name });
       // the main process reloads the window now

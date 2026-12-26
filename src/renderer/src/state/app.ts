@@ -20,6 +20,10 @@ export interface AppState {
   sidebarWidth: number;
   /** The move-to picker: which page is being moved, or null when closed. */
   moveTarget: string | null;
+  /** The same picker for blocks: which page they are on and what to do with the page picked. */
+  blockMove: { fromPageId: string; run: (targetPageId: string) => void } | null;
+  /** A short message at the bottom of the window (components/AppNotice.tsx). */
+  notice: { text: string; failed: boolean; seq: number } | null;
   /** The trash panel (opened from the sidebar). */
   trashOpen: boolean;
   /** A block to scroll to and mark once its page is shown (search result, backlink). */
@@ -62,6 +66,8 @@ let state: AppState = {
   sidebarCollapsed: false,
   sidebarWidth: SIDEBAR_DEFAULT,
   moveTarget: null,
+  blockMove: null,
+  notice: null,
   trashOpen: false,
   jump: null,
   pageNotice: null,
@@ -254,7 +260,27 @@ export async function loadLayout(): Promise<void> {
 }
 
 export function openMoveTo(pageId: string | null): void {
-  set({ moveTarget: pageId });
+  set({ moveTarget: pageId, blockMove: null });
+}
+export function openBlockMove(move: AppState['blockMove']): void {
+  set({ blockMove: move, moveTarget: null });
+}
+
+let noticeSeq = 0;
+export function notify(text: string, failed = false): void {
+  noticeSeq += 1;
+  set({ notice: { text, failed, seq: noticeSeq } });
+}
+export function clearNotice(seq: number): void {
+  if (state.notice?.seq === seq) set({ notice: null });
+}
+/** Runs an action that has no place of its own for an error: the reason goes to the notice. */
+export async function attempt(job: () => Promise<unknown>): Promise<void> {
+  try {
+    await job();
+  } catch (err) {
+    notify(err instanceof Error && err.message !== '' ? err.message : String(err), true);
+  }
 }
 
 // A page just made by page.create has no blocks yet, so its view can be drawn from the create

@@ -7,7 +7,7 @@ import { call } from '../lib/bridge.ts';
 import { allPages, createInside } from '../lib/pageActions.ts';
 import type { PageWithPath } from '../lib/pageActions.ts';
 import { t } from '../strings/index.ts';
-import { openPage, UNTITLED, useAppState } from '../state/app.ts';
+import { attempt, openPage, UNTITLED, useAppState } from '../state/app.ts';
 
 const name = (p: PageSummary): string => (p.title === '' ? UNTITLED : p.title);
 
@@ -79,7 +79,7 @@ export function Home() {
             <button
               type="button"
               className="flex h-(--tk-control-sm) items-center gap-1 rounded-md bg-accent px-2 text-sm text-on-accent hover:bg-accent-hover"
-              onClick={() => void createInside(null)}
+              onClick={() => void attempt(() => createInside(null))}
             >
               <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
               {h.newPage}

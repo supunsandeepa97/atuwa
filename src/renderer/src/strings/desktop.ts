@@ -18,6 +18,7 @@ export const desktopEn = {
     entry: 'Settings',
     title: 'Settings',
     close: 'Close settings',
+    unsavedFirst: 'The open page has changes that could not be saved. Close Settings, copy them from the page, then try again.',
     sections: {
       appearance: 'Appearance',
       startup: 'Start-up',
@@ -56,6 +57,7 @@ export const desktopEn = {
       now: 'Back up now',
       working: 'Working…',
       made: 'Backup made.',
+      madeWithout: 'Backup made, without the latest changes on the open page: they could not be saved yet.',
       none: 'No backups yet.',
       beforeUpdate: (when: string) => `${when} (kept from before an update)`,
       restore: 'Restore',

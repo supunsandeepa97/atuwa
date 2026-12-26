@@ -136,6 +136,11 @@ export function webUrl(text: unknown): URL | null {
   }
 }
 
+/** A mail link with one plain address: no subject, body or second address smuggled in. */
+export function isPlainMail(text: unknown): text is string {
+  return typeof text === 'string' && text.length <= 400 && /^mailto:[^\s?&@,]+@[^\s?&@,]+$/i.test(text);
+}
+
 /** Makes a typed link usable: "example.com" becomes "https://example.com". */
 export function normaliseTypedUrl(text: string): string {
   const s = text.trim();

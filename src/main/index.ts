@@ -28,7 +28,7 @@ import { LEGACY_FOLDER, resolveDataDir } from './dataDir.ts';
 import { titleBarColours } from './chrome.ts';
 import {
   extractPreview, isPrivateAddress, isRiskyToOpen, MAX_IMPORT_BYTES, MAX_PREVIEW_HTML_BYTES, MAX_PREVIEW_IMAGE_BYTES, parseRange,
-  PREVIEW_TIMEOUT_MS, readCapped, safeFileName, SERVABLE, sniffImage, storedMime, webUrl,
+  isPlainMail, PREVIEW_TIMEOUT_MS, readCapped, safeFileName, SERVABLE, sniffImage, storedMime, webUrl,
 } from './media.ts';
 import type { BookmarkPreview, WindowIdentity } from '../shared/api.ts';
 import { backupNow, listBackups } from '../data/backup.ts';
@@ -254,7 +254,7 @@ function start(allowEmpty = false): void {
     'file.info': (input: { fileId: string }) => files.getFile(ctx, String(input?.fileId ?? '')),
     'app.openExternal': (input: { url: string }) => {
       // an address from an email cell: one plain address, no subject or body smuggled in
-      if (/^mailto:[^\s?&@]+@[^\s?&@]+$/i.test(String(input?.url))) {
+      if (isPlainMail(input?.url)) {
         void shell.openExternal(input.url);
         return null;
       }
@@ -869,7 +869,10 @@ function createWindow(opts: { windowId: string; startPageId: string | null; rest
   // Links never open inside the app; web links go to the default browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
     const web = webUrl(url);
+    const pageId = /^notesapp:\/\/page\/([\w-]{1,64})\/?$/i.exec(url)?.[1];
     if (web) void shell.openExternal(web.toString());
+    else if (isPlainMail(url)) void shell.openExternal(url);
+    else if (pageId !== undefined) win.webContents.send(`${IPC_EVENT}:app.openPage`, { pageId });
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {

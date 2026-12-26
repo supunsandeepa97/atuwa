@@ -5,7 +5,7 @@ import { MoreHorizontal, RotateCcw, Star, Trash2 } from 'lucide-react';
 import type { Page } from '../../../../data/types.ts';
 import { call, onEvent } from '../../lib/bridge.ts';
 import { copyPageLink, duplicatePage, restoreFromTrash, toggleFavourite, trashPage } from '../../lib/pageActions.ts';
-import { onBeforeLeavePage, openMoveTo, rememberTitle } from '../../state/app.ts';
+import { attempt, onBeforeLeavePage, openMoveTo, rememberTitle } from '../../state/app.ts';
 import { t } from '../../strings/index.ts';
 import { Menu } from '../Menu.tsx';
 import type { MenuItem } from '../Menu.tsx';
@@ -67,7 +67,7 @@ export function DatabasePage({ initial }: { initial: Page }) {
         void call('page.get', { pageId: page.id }).then(({ page: p }) => {
           setPage(p);
           if (pending.current === null && document.activeElement !== titleRef.current) setTitle(p.title);
-        });
+        }).catch(() => undefined); // deleted for good: the tabs say so
       }),
     [page.id],
   );
@@ -87,8 +87,8 @@ export function DatabasePage({ initial }: { initial: Page }) {
 
   const pm = t.shell.pageMenu;
   const items: MenuItem[] = [
-    { kind: 'action', id: 'favourite', label: page.isFavourite ? pm.favouriteOff : pm.favouriteOn, onRun: () => void toggleFavourite(page.id, !page.isFavourite) },
-    { kind: 'action', id: 'copyLink', label: pm.copyLink, shortcut: pm.copyLinkShortcut, onRun: () => void copyPageLink(page.id) },
+    { kind: 'action', id: 'favourite', label: page.isFavourite ? pm.favouriteOff : pm.favouriteOn, onRun: () => void attempt(() => toggleFavourite(page.id, !page.isFavourite)) },
+    { kind: 'action', id: 'copyLink', label: pm.copyLink, shortcut: pm.copyLinkShortcut, onRun: () => void attempt(() => copyPageLink(page.id)) },
     {
       kind: 'action',
       id: 'duplicate',
@@ -97,7 +97,7 @@ export function DatabasePage({ initial }: { initial: Page }) {
     },
     { kind: 'action', id: 'moveTo', label: pm.moveTo, onRun: () => openMoveTo(page.id) },
     { kind: 'separator' },
-    { kind: 'action', id: 'trash', label: pm.trash, danger: true, onRun: () => void trashPage(page.id) },
+    { kind: 'action', id: 'trash', label: pm.trash, danger: true, onRun: () => void attempt(() => trashPage(page.id)) },
   ];
 
   return (
@@ -111,7 +111,10 @@ export function DatabasePage({ initial }: { initial: Page }) {
               aria-pressed={page.isFavourite}
               aria-label={page.isFavourite ? t.shell.topBar.favouriteOff : t.shell.topBar.favouriteOn}
               className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-surface-hover"
-              onClick={() => void toggleFavourite(page.id, !page.isFavourite).then(() => setPage({ ...page, isFavourite: !page.isFavourite }))}
+              onClick={() => void attempt(async () => {
+                await toggleFavourite(page.id, !page.isFavourite);
+                setPage((p) => ({ ...p, isFavourite: !page.isFavourite }));
+              })}
             >
               <Star size={16} strokeWidth={1.75} aria-hidden="true" className={page.isFavourite ? 'fill-current text-warning' : ''} />
             </button>
@@ -137,7 +140,10 @@ export function DatabasePage({ initial }: { initial: Page }) {
             type="button"
             data-testid="banner-restore"
             className="flex h-(--tk-control-sm) items-center gap-1 rounded-md border border-border-input bg-bg px-2 text-sm hover:bg-surface-hover"
-            onClick={() => void restoreFromTrash(page.id).then(() => call('page.get', { pageId: page.id })).then(({ page: p }) => setPage(p))}
+            onClick={() => void attempt(async () => {
+              await restoreFromTrash(page.trashedRootId ?? page.id);
+              setPage((await call('page.get', { pageId: page.id })).page);
+            })}
           >
             <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
             {t.shell.banner.restore}

@@ -285,3 +285,13 @@ body {
 .ProseMirror-selectednode > .bn-block-content[data-content-type='childDatabase'] > ::after {
   display: none;
 }
+
+/* The outline sits at the right edge of the window. The page keeps clear of it: centred while there
+   is room, moved to the left when there is not (it used to cover the ends of the lines). */
+@media (width >= theme(--breakpoint-wide)) {
+  .beside-outline {
+    --outline-room: calc(13rem - var(--tk-content-padding-x));
+    width: min(calc(100% - var(--outline-room)), var(--page-max));
+    margin-inline: auto max(var(--outline-room), calc((100% - var(--page-max)) / 2));
+  }
+}

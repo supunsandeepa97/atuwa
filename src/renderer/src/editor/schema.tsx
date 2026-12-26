@@ -1,6 +1,7 @@
 // The editor's block and inline types. Only types the adapter (adapter.ts) can store are
 // switched on: one block the adapter cannot map would make every save of the page fail.
 import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { BlockNoteSchema, createCodeBlockSpec, createHeadingBlockSpec, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core';
 import { createReactBlockSpec, createReactInlineContentSpec, useEditorChange } from '@blocknote/react';
 import { ColumnBlock, ColumnListBlock } from '@blocknote/xl-multi-column';
@@ -172,12 +173,40 @@ const CALLOUT_BG: Record<string, string> = {
 
 function EmojiButton({ value, editable, onPick }: { value: string; editable: boolean; onPick: (emoji: string) => void }) {
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const items = (): HTMLButtonElement[] => [...(box.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+  useEffect(() => {
+    if (!open) return undefined;
+    (items()[Math.max(0, CALLOUT_EMOJI.indexOf(value))] ?? items()[0])?.focus();
+    const onDown = (e: PointerEvent): void => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const onKeyDown = (e: ReactKeyboardEvent): void => {
+    if (!open) return;
+    const list = items();
+    const at = list.indexOf(document.activeElement as HTMLButtonElement);
+    const step: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 6, ArrowUp: -6 };
+    if (e.key in step) list[at + (step[e.key] ?? 0)]?.focus();
+    else if (e.key === 'Escape' || e.key === 'Tab') {
+      setOpen(false);
+      button.current?.focus();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   return (
-    <span className="relative shrink-0" contentEditable={false}>
+    <span ref={box} className="relative shrink-0" contentEditable={false} onKeyDown={onKeyDown}>
       <button
+        ref={button}
         type="button"
         data-testid="callout-emoji"
         aria-label={t.editor.callout.pickEmoji}
+        aria-haspopup="menu"
         aria-expanded={open}
         disabled={!editable}
         className="flex size-7 items-center justify-center rounded-sm text-lg hover:bg-surface-hover"
@@ -195,6 +224,7 @@ function EmojiButton({ value, editable, onPick }: { value: string; editable: boo
               className="flex size-7 items-center justify-center rounded-sm text-lg hover:bg-surface-hover"
               onClick={() => {
                 setOpen(false);
+                button.current?.focus();
                 onPick(e);
               }}
             >
@@ -313,18 +343,32 @@ export const equationBlock = createReactBlockSpec(
 
 // ---------- table of contents ----------
 
-interface Heading {
+export interface Heading {
   id: string;
   level: number;
   text: string;
 }
 
-function headingsOf(blocks: readonly { id: string; type: string; props: Record<string, unknown>; content?: unknown; children?: unknown[] }[], out: Heading[] = []): Heading[] {
+type Inline = { type: string; text?: string; content?: Inline[]; props?: Record<string, unknown> };
+/** The words of a heading as they are read: link texts, page names and dates included. */
+function wordsOf(content: readonly Inline[]): string {
+  return content
+    .map((n) => {
+      if (n.type === 'link') return wordsOf(n.content ?? []);
+      if (n.type === 'dateMention') return formatDate(String(n.props?.date ?? ''));
+      if (n.type === 'pageMention') {
+        const title = labelOf(String(n.props?.pageId ?? ''))?.title ?? '';
+        return title === '' ? UNTITLED : title;
+      }
+      return n.text ?? '';
+    })
+    .join('');
+}
+
+/** The headings of a page, for Contents and the outline. */
+export function headingsOf(blocks: readonly { id: string; type: string; props: Record<string, unknown>; content?: unknown; children?: unknown[] }[], out: Heading[] = []): Heading[] {
   for (const b of blocks) {
-    if (b.type === 'heading' && Array.isArray(b.content)) {
-      const text = (b.content as { type: string; text?: string }[]).map((n) => (n.type === 'text' ? (n.text ?? '') : '')).join('');
-      out.push({ id: b.id, level: Number(b.props.level) || 1, text });
-    }
+    if (b.type === 'heading' && Array.isArray(b.content)) out.push({ id: b.id, level: Number(b.props.level) || 1, text: wordsOf(b.content as Inline[]) });
     if (Array.isArray(b.children)) headingsOf(b.children as never, out);
   }
   return out;
@@ -332,7 +376,19 @@ function headingsOf(blocks: readonly { id: string; type: string; props: Record<s
 
 function TableOfContents({ editor }: { editor: Parameters<Parameters<typeof useEditorChange>[0]>[0] }) {
   const [list, setList] = useState<Heading[]>(() => headingsOf(editor.document as never));
-  useEditorChange(() => setList(headingsOf(editor.document as never)), editor);
+  const timer = useRef<number | null>(null);
+  // a moment after the typing, not on every key: it reads the whole page
+  useEditorChange(() => {
+    timer.current ??= window.setTimeout(() => {
+      timer.current = null;
+      try {
+        setList(headingsOf(editor.document as never));
+      } catch {
+        // the page was left meanwhile
+      }
+    }, 150);
+  }, editor);
+  useEffect(() => () => window.clearTimeout(timer.current ?? undefined), []);
   if (list.length === 0) return <div className="py-1 text-sm text-faint" contentEditable={false}>{t.editor.toc.empty}</div>;
   return (
     <nav aria-label={t.editor.toc.label} contentEditable={false} data-testid="toc" className="w-full py-1">

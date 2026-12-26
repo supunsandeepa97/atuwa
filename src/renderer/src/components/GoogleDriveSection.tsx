@@ -302,16 +302,16 @@ function Ready({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Act })
     await loadCopies();
   };
   const backUp = async (): Promise<void> => {
-    await saveOpenPage();
-    const ok = await act(() => call('gdrive.backupNow'), s.uploaded);
+    const whole = await saveOpenPage();
+    const ok = await act(() => call('gdrive.backupNow'), whole ? s.uploaded : s.uploadedWithout);
     if (ok && open) await loadCopies();
   };
   const restore = async (copy: GDriveCopy): Promise<void> => {
     setConfirm(null);
-    await saveOpenPage();
-    await saveSession();
     // on success the main process reloads the window
     await act(async () => {
+      if (!(await saveOpenPage())) throw new Error(t.desktop.settings.unsavedFirst);
+      await saveSession();
       try {
         await call('gdrive.restore', { fileId: copy.id });
       } catch (err) {

@@ -13,15 +13,15 @@ import type { EditorBlock } from '../editor/adapter.ts';
 import { Autosave } from '../editor/autosave.ts';
 import { startEarlyKeys, takeEarlyKeys } from '../lib/earlyKeys.ts';
 import type { RemoteOp, SaveStatus } from '../editor/autosave.ts';
-import { formatDate, schema } from '../editor/schema.tsx';
-import type { NotesEditor, NotesPartialBlock } from '../editor/schema.tsx';
+import { formatDate, headingsOf, schema } from '../editor/schema.tsx';
+import type { Heading, NotesEditor, NotesPartialBlock } from '../editor/schema.tsx';
 import { makeBlockMenu } from '../editor/BlockMenu.tsx';
 import { markFreshPicker, uploadFile } from '../editor/media.tsx';
 import { call, isCommandError, onEvent } from '../lib/bridge.ts';
 import { t } from '../strings/index.ts';
 import { blockNoteDictionary } from '../strings/editor.ts';
-import { clearJump, forgetCreatedPage, getAppState, onBeforeLeavePage, openCreatedPage, openMoveTo, openPage, peekCreatedPage, rememberTitle, mayLeavePage, saveOpenPage, setPageNotice, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
-import { copyPageLink, deleteForever, duplicatePage, restoreFromTrash, toggleFavourite, trashPage } from '../lib/pageActions.ts';
+import { attempt, clearJump, forgetCreatedPage, getAppState, onBeforeLeavePage, openCreatedPage, openMoveTo, openPage, peekCreatedPage, rememberTitle, mayLeavePage, saveOpenPage, setPageNotice, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
+import { copyPageLink, deleteForever, duplicatePage, pageLink, pageOfLink, restoreFromTrash, toggleFavourite, trashPage } from '../lib/pageActions.ts';
 import { paint } from '../lib/textFind.ts';
 import { isBareAddress, listAsMarkdown, pasteKind, splitLines } from '../lib/plainPaste.ts';
 import { Backlinks } from './Backlinks.tsx';
@@ -40,6 +40,10 @@ import { RowProperties } from './database/RowProperties.tsx';
  */
 const caretMemory = new Map<string, number>();
 
+const SCAN_MS = 150;
+/** What may be a link in a page: the editor's own rule, plus links to pages of this app. */
+const LINK = /^(?:(?:http|https|ftp|ftps|mailto|tel|callto|sms|cid|xmpp):|notesapp:\/\/page\/|[^a-z]|[a-z0-9+.-]+(?:[^a-z+.\-:]|$))/i;
+const isValidLink = (url: string): boolean => url === '' || LINK.test(url.replace(/[\u0000- \u00a0\u1680\u180e\u2000-\u2029\u205f\u3000]/g, ''));
 const TITLE_SAVE_MS = 400;
 /** Typing in the title without a pause is still saved this often (same promise as the body). */
 const TITLE_MAX_WAIT_MS = 1500;
@@ -76,7 +80,14 @@ export function PageView({ pageId }: { pageId: string }) {
       .then((r) => !r.writer)
       .catch(() => false);
   /** Loads the page again and draws it from scratch (after lock or unlock: the editor's mode changes). */
-  const reload = async (): Promise<void> => {
+  const reloading = useRef<Promise<void> | null>(null);
+  const reload = (): Promise<void> => {
+    reloading.current ??= drawAgain().finally(() => {
+      reloading.current = null;
+    });
+    return reloading.current;
+  };
+  const drawAgain = async (): Promise<void> => {
     // drawing the page again would drop text that could not be saved: it stays, with its message
     if (!(await saveOpenPage())) return;
     try {
@@ -161,27 +172,6 @@ function useFollowWriter(pageId: string, foreign: boolean, reload: () => Promise
 }
 
 type PageFields = { iconEmoji?: string | null; coverFileId?: string | null; font?: Page['font']; smallText?: boolean; fullWidth?: boolean };
-interface Heading {
-  id: string;
-  text: string;
-  level: number;
-}
-
-function collectHeadings(doc: EditorBlock[]): Heading[] {
-  const found: Heading[] = [];
-  const walk = (list: EditorBlock[]): void => {
-    for (const b of list) {
-      if (b.type === 'heading') {
-        const content = Array.isArray(b.content) ? (b.content as { text?: string }[]) : [];
-        found.push({ id: b.id, text: content.map((c) => c.text ?? '').join(''), level: Number((b.props as { level?: number }).level ?? 1) });
-      }
-      if (Array.isArray(b.children)) walk(b.children as EditorBlock[]);
-    }
-  };
-  walk(doc);
-  return found;
-}
-
 /** One empty line and nothing else: the new-page starter row is still offered. */
 function isEmptyDoc(doc: EditorBlock[]): boolean {
   if (doc.length === 0) return true;
@@ -304,6 +294,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     tables: { headers: true, splitCells: true, cellBackgroundColor: true, cellTextColor: true },
     // pasted and dropped files: stored by the main process, the block keeps the file's id
     uploadFile,
+    // links to pages of this app (notesapp://page/<id>) are links too; the main process opens them here
+    links: { isValidLink },
     // plain text: one block per line and every character kept (see lib/plainPaste.ts)
     pasteHandler: ({ event, editor: ed, defaultPasteHandler }) => {
       const data = event.clipboardData;
@@ -311,6 +303,14 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       if (data && types.includes('text/plain') && !types.includes('text/html') && !types.includes('Files') && !types.includes('blocknote/html') && !types.includes('vscode-editor-data')) {
         const text = data.getData('text/plain');
         const at = ed.getTextCursorPosition().block.type;
+        const linked = at === 'codeBlock' ? null : pageOfLink(text);
+        if (linked !== null) {
+          // "Copy link" of a page: over selected words it makes them a link, else it names the page
+          event.preventDefault();
+          if (ed.getSelectedText() !== '') ed.createLink(pageLink(linked));
+          else ed.insertInlineContent([{ type: 'pageMention', props: { pageId: linked } }, ' '], { updateSelection: true });
+          return true;
+        }
         if (at !== 'codeBlock' && !isBareAddress(text)) {
           event.preventDefault();
           const kind = pasteKind(text);
@@ -337,6 +337,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   const [lockedOut, setLockedOut] = useState(false);
   const lastSaveCode = useRef<string | null>(null);
   const [copied, setCopied] = useState(false);
+  /** When this page was last saved from here (the page menu shows it). */
+  const editedAt = useRef(0);
   const [title, setTitle] = useState(page.title);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const titleTimer = useRef<number | null>(null);
@@ -357,6 +359,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       try {
         await call('page.update', { pageId: page.id, title: wanted });
         titleSaved.current = wanted;
+        editedAt.current = Date.now();
         setTitleFailure(null);
         return true;
       } catch (err) {
@@ -420,14 +423,6 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       focusBody();
     }
   };
-
-  // the title box grows with its text
-  useLayoutEffect(() => {
-    const el = titleRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [title]);
 
   // a brand-new page starts with the caret in its title
   useEffect(() => {
@@ -636,6 +631,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
         try {
           const saved = await call('blocks.save', request);
           lastSaveCode.current = null;
+          editedAt.current = Date.now();
           return { ok: true, revision: saved.revision };
         } catch (err) {
           if (isCommandError(err)) {
@@ -751,7 +747,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       { ...c.audio, icon: <Music size={18} strokeWidth={1.75} />, onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'audio' }) },
       { ...c.file, icon: <FileIcon size={18} strokeWidth={1.75} />, onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'file' }) },
       { ...c.pdf, icon: <FileText size={18} strokeWidth={1.75} />, onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'pdf' }) },
-      { ...c.bookmark, icon: <Globe size={18} strokeWidth={1.75} />, onItemClick: () => void insertOrUpdateBlockForSlashMenu(editor, { type: 'bookmark' }) },
+      { ...c.bookmark, icon: <Globe size={18} strokeWidth={1.75} />, onItemClick: () => markFreshPicker(insertOrUpdateBlockForSlashMenu(editor, { type: 'bookmark' }).id) },
     ];
     const builtIn = getDefaultReactSlashMenuItems(editor).filter((item) => !hidden.has((item as { key?: string }).key ?? ''));
     return filterSuggestionItems([...builtIn, ...ours, ...getMultiColumnSlashMenuItems(editor)], query);
@@ -909,24 +905,59 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     }
   };
 
+  // The same page changed from somewhere else in the app (the sidebar's menu, the Trash panel, another
+  // window): its star, icon and style follow, and a page that came back from the trash or was locked
+  // or unlocked is drawn again, because that decides whether it can be typed in.
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  useEffect(() => {
+    let alive = true;
+    const off = onEvent('tree.changed', ({ pageIds }) => {
+      if (!pageIds.includes(page.id) || foreign) return;
+      void call('page.get', { pageId: page.id })
+        .then(({ page: fresh }) => {
+          if (!alive) return;
+          if ((fresh.trashedAt === null) !== (loaded.page.trashedAt === null) || fresh.isLocked !== loaded.page.isLocked) void reloadRef.current();
+          else setPage(fresh);
+        })
+        .catch(() => undefined); // deleted for good: the tabs say so
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [page.id, foreign, loaded]);
+
   // ----- outline of headings, and whether the body is still empty (starter row) -----
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [empty, setEmpty] = useState(loaded.blocks.length === 0);
   const [outlineHidden, setOutlineHidden] = useState(false);
   useEffect(() => {
+    let timer: number | null = null;
     const scan = (): void => {
+      timer = null;
       let doc: EditorBlock[];
       try {
         doc = editor.document as unknown as EditorBlock[];
       } catch {
         return;
       }
-      const found = collectHeadings(doc);
+      const found = headingsOf(doc as never);
       setHeadings((prev) => (JSON.stringify(prev) === JSON.stringify(found) ? prev : found));
       setEmpty(isEmptyDoc(doc));
     };
     scan();
-    return editor.onChange(scan);
+    // reading the whole page on every key made typing in very long pages slow: the headings follow
+    // a moment later, only the starter row (one block at most) is looked at at once
+    const off = editor.onChange(() => {
+      if ((editor.prosemirrorState.doc.firstChild?.childCount ?? 0) > 1) setEmpty(false);
+      else setEmpty(isEmptyDoc(editor.document as unknown as EditorBlock[]));
+      if (timer === null) timer = window.setTimeout(scan, SCAN_MS);
+    });
+    return () => {
+      off();
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [editor]);
   useEffect(() => {
     call('settings.get', { key: 'outline.hidden', fallback: [] as string[] })
@@ -1009,7 +1040,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   // ----- find on the page (Ctrl+F) -----
   const [find, setFind] = useState<{ initial: string } | null>(null);
   const [docVersion, setDocVersion] = useState(0);
-  useEffect(() => editor.onChange(() => setDocVersion((v) => v + 1)), [editor]);
+  const finding = find !== null;
+  useEffect(() => (finding ? editor.onChange(() => setDocVersion((v) => v + 1)) : undefined), [editor, finding]);
   const modalOpen = searchOpen || trashOpen;
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
@@ -1148,7 +1180,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   const live = loaded.page.trashedAt === null;
   const pageMenuItems = (): MenuItem[] => [
     { kind: 'action', id: 'favourite', label: page.isFavourite ? pm.favouriteOff : pm.favouriteOn, onRun: () => void setFavourite(!page.isFavourite) },
-    { kind: 'action', id: 'copyLink', label: pm.copyLink, shortcut: pm.copyLinkShortcut, onRun: () => void copyPageLink(page.id) },
+    { kind: 'action', id: 'copyLink', label: pm.copyLink, shortcut: pm.copyLinkShortcut, onRun: () => void attempt(() => copyPageLink(page.id)) },
     { kind: 'action', id: 'duplicate', label: pm.duplicate, onRun: () => void duplicatePage(page.id).catch((err: unknown) => setActionError(err instanceof Error ? err.message : String(err))) },
     { kind: 'action', id: 'moveTo', label: pm.moveTo, onRun: () => openMoveTo(page.id) },
     { kind: 'separator' },
@@ -1158,10 +1190,10 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     { kind: 'radio', id: 'font-mono', label: pm.fontMono, checked: page.font === 'mono', onRun: () => void update({ font: 'mono' }) },
     { kind: 'check', id: 'smallText', label: pm.smallText, checked: page.smallText, onRun: () => void update({ smallText: !page.smallText }) },
     { kind: 'check', id: 'fullWidth', label: pm.fullWidth, checked: page.fullWidth, onRun: () => void update({ fullWidth: !page.fullWidth }) },
-    { kind: 'check', id: 'outline', label: pm.outline, checked: !outlineHidden, onRun: () => void toggleOutline() },
+    { kind: 'check', id: 'outline', label: pm.outline, checked: !outlineHidden, onRun: () => void attempt(toggleOutline) },
     { kind: 'separator' },
     { kind: 'check', id: 'lock', label: pm.lock, checked: page.isLocked, onRun: () => void setLocked(!page.isLocked) },
-    { kind: 'action', id: 'trash', label: pm.trash, danger: true, onRun: () => void trashPage(page.id) },
+    { kind: 'action', id: 'trash', label: pm.trash, danger: true, onRun: () => void attempt(() => trashPage(page.id)) },
   ];
 
   const h = t.shell.header;
@@ -1223,7 +1255,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
           footer={
             <>
               <p data-testid="word-count">{pm.words(wordCount())}</p>
-              <p>{pm.edited(new Date(page.updatedAt).toLocaleString())}</p>
+              <p>{pm.edited(new Date(Math.max(editedAt.current, Date.parse(page.updatedAt))).toLocaleString())}</p>
             </>
           }
         />
@@ -1337,8 +1369,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       ) : null}
 
       <div
-        className={`mx-auto w-full flex-1 px-(--tk-content-padding-x-min) pb-24 wide:px-(--tk-content-padding-x) ${page.fullWidth ? 'max-w-none' : 'max-w-[calc(var(--tk-content-width)+2*var(--tk-content-padding-x))]'}`}
-        style={{ ['--page-font' as string]: fontVar }}
+        className={`mx-auto w-full flex-1 px-(--tk-content-padding-x-min) pb-24 wide:px-(--tk-content-padding-x) ${page.fullWidth ? 'max-w-none' : 'max-w-(--page-max)'} ${showOutline ? 'beside-outline' : ''}`}
+        style={{ ['--page-font' as string]: fontVar, ['--page-max' as string]: page.fullWidth ? '100%' : 'calc(var(--tk-content-width) + 2 * var(--tk-content-padding-x))' }}
         data-testid="page-content"
         onMouseDown={onContentMouseDown}
       >
@@ -1412,7 +1444,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
             onChange={(e) => onTitleChange(e.target.value)}
             onKeyDown={onTitleKeyDown}
             onBlur={() => void flushTitle()}
-            className="block w-full resize-none overflow-hidden bg-transparent text-display text-fg placeholder:text-faint focus-visible:outline-none"
+            className="block w-full resize-none overflow-hidden bg-transparent text-display [field-sizing:content] text-fg placeholder:text-faint focus-visible:outline-none"
           />
         </h1>
         {page.dataSourceId !== null && page.parentId !== null ? <RowProperties pageId={page.id} databaseId={page.parentId} readOnly={readOnly} /> : null}

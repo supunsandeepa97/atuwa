@@ -365,18 +365,40 @@ export function Sidebar() {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const onDragStart = (e: DragStartEvent) => {
+    pointer.current = null;
     setDragId(String(e.active.id));
     setMenu(null);
   };
 
-  /** Where a drop would land, worked out from the event itself. */
+  // Where the pointer really is during a drag. dnd-kit's own answer (`over`) comes a moment later than
+  // the pointer: a quick drop was judged by the row before the last one, and did nothing or the wrong
+  // thing without a word.
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (dragId === null) return undefined;
+    const follow = (e: PointerEvent): void => {
+      pointer.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener('pointermove', follow, true);
+    window.addEventListener('pointerup', follow, true);
+    return () => {
+      window.removeEventListener('pointermove', follow, true);
+      window.removeEventListener('pointerup', follow, true);
+    };
+  }, [dragId]);
+
+  /** Where a drop would land: the row under the pointer now. */
   const dropFor = (e: DragMoveEvent | DragOverEvent | DragEndEvent): { id: string; zone: Zone; refused: boolean } | null => {
-    const over = e.over;
     const start = e.activatorEvent as PointerEvent;
-    if (!over || typeof start.clientY !== 'number') return null;
-    const id = String(over.id);
-    const y = start.clientY + e.delta.y;
-    const { top, height } = over.rect;
+    if (typeof start.clientY !== 'number') return null;
+    const { x, y } = pointer.current ?? { x: start.clientX + e.delta.x, y: start.clientY + e.delta.y };
+    const row = document
+      .elementsFromPoint(x, y)
+      .map((el) => el.closest<HTMLElement>('[data-testid="tree-row"]'))
+      .find((el) => el !== null && treeRef.current?.contains(el) === true);
+    const id = row?.dataset.pageId;
+    if (!row || id === undefined) return null;
+    const { top, height } = row.getBoundingClientRect();
     const zone: Zone = y < top + height * 0.28 ? 'before' : y > top + height * 0.72 ? 'after' : 'inside';
     const intoDatabase = zone === 'inside' && byId.get(id)?.page.kind === 'database';
     return { id, zone, refused: intoDatabase || isInside(id, String(e.active.id)) };
@@ -393,7 +415,7 @@ export function Sidebar() {
     const moving = String(e.active.id);
     setDragId(null);
     setDrop(null);
-    if (!target || !e.over) return;
+    if (!target) return;
     if (target.refused) {
       if (target.id !== moving) setError(isInside(target.id, moving) ? s.insideItself : s.notInDatabase);
       return;

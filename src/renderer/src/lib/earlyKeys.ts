@@ -46,6 +46,12 @@ export function startEarlyKeys(clickedRow: () => Element | null): () => void {
     if (!nothing && !onButton && !onRow && !behind) return;
     if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
     const next = holdKey(held, e);
+    // Delete right after a click on a page is meant for its text, not for the page itself
+    if (next === null && onRow && e.key === 'Delete' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (next === null) return;
     held = next;
     e.preventDefault();

@@ -2,7 +2,7 @@
 import type { PageSummary } from '../../../data/types.ts';
 import { keyBetween } from '../../../data/order.ts';
 import { call, isCommandError } from './bridge.ts';
-import { forgetPages, getAppState, HOME, mayLeavePage, openCreatedPage, openPage, rememberClosedByTrash, reopenAfterRestore, saveOpenPage } from '../state/app.ts';
+import { forgetPages, getAppState, HOME, mayLeavePage, notify, openCreatedPage, openPage, rememberClosedByTrash, reopenAfterRestore, saveOpenPage } from '../state/app.ts';
 import { t } from '../strings/index.ts';
 
 /** Every live page, parents before children, with the titles of its parents. */
@@ -29,8 +29,14 @@ export function pageLink(pageId: string): string {
   return `notesapp://page/${pageId}`;
 }
 
+/** The page a copied link points at, or null when the text is anything else. */
+export function pageOfLink(text: string): string | null {
+  return /^notesapp:\/\/page\/([\w-]{1,64})\/?$/i.exec(text.trim())?.[1] ?? null;
+}
+
 export async function copyPageLink(pageId: string): Promise<void> {
   await call('clipboard.writeText', { text: pageLink(pageId) });
+  notify(t.shell.sidebar.linkCopied);
 }
 
 /** Saves the open page first: the data layer refuses a save to a trashed page. */

@@ -46,6 +46,27 @@ export async function slash(page: Page, query: string, label: string): Promise<v
 /** Hovers a block, clicks its grip and waits for the block menu. */
 export async function openBlockMenu(page: Page, text: string): Promise<void> {
   const block = page.locator('.bn-editor .bn-block-outer').filter({ hasText: text }).last();
+  // what happens around the click, printed when the menu does not open
+  await page.evaluate(() => {
+    const w = window as { menuLog?: string[]; menuStop?: () => void };
+    w.menuStop?.();
+    const log: string[] = [];
+    w.menuLog = log;
+    const t0 = performance.now();
+    const note = (what: string): void => void log.push(`${Math.round(performance.now() - t0)} ${what}`);
+    const seen = (e: Event): void => {
+      const el = e.target instanceof Element ? `${e.target.tagName}.${e.target.getAttribute('class')?.slice(0, 40) ?? ''}` : 'document';
+      note(`${e.type} ${el} main=${document.querySelector('main')?.scrollTop ?? ''}`);
+    };
+    const kinds = ['scroll', 'mousedown', 'mouseup', 'click', 'focusin', 'focusout', 'keydown', 'mouseout'];
+    for (const k of kinds) window.addEventListener(k, seen, true);
+    const watch = new MutationObserver(() => note(`side=${document.querySelectorAll('.bn-side-menu').length} menu=${document.querySelectorAll('.bn-drag-handle-menu').length} status=${document.querySelector('[data-testid="save-status"]')?.textContent ?? ''}`));
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    w.menuStop = () => {
+      watch.disconnect();
+      for (const k of kinds) window.removeEventListener(k, seen, true);
+    };
+  });
   await block.locator('.bn-block-content').first().hover();
   const grip = page.locator('.bn-side-menu [draggable="true"]');
   await expect(grip).toBeVisible();
@@ -53,7 +74,7 @@ export async function openBlockMenu(page: Page, text: string): Promise<void> {
   try {
     await expect(page.locator('.bn-drag-handle-menu')).toBeVisible();
   } catch (err) {
-    await page.screenshot({ path: `e2e/.results/block-menu-${Date.now()}.png` });
+    console.log((await page.evaluate(() => (window as { menuLog?: string[] }).menuLog ?? [])).slice(0, 120).join('\n'));
     throw err;
   }
 }

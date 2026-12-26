@@ -82,10 +82,10 @@ test('H5 a save refused because the page was locked elsewhere makes the editor r
   const pid = await newPage(page, 'Locked later');
   await page.keyboard.type('First words');
   await saved(page);
-  // another window locks the page (the window that saves is not told about its own change)
+  // the page is locked while there are words not saved yet
+  await page.keyboard.type(' more');
   const res = await page.evaluate((id) => window.notes.invoke('page.update', { pageId: id, isLocked: true }), pid);
   expect(res.ok).toBe(true);
-  await page.keyboard.type(' more');
   await expect(page.getByTestId('save-failed')).toBeVisible();
   await expect(page.getByTestId('save-failed')).toContainText('read-only here now');
   await expect(page.getByTestId('save-failed')).not.toContainText('tries again');

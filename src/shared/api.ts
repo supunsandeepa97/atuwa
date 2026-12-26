@@ -141,6 +141,8 @@ export interface AppEvents {
   /** Pages were created, renamed, moved, trashed, restored or deleted. */
   'tree.changed': { pageIds: string[] };
   'trash.changed': Record<string, never>;
+  /** A link to a page of this app (notesapp://page/<id>) was opened in this window. */
+  'app.openPage': { pageId: string };
   /** The window is about to close: save now, then call bridge.flushed(round, whether all is saved). */
   'app.flush': { round: number };
   /** A setting was changed in another window (theme, text size). */
@@ -164,4 +166,4 @@ export interface NotesBridge {
 export const IPC_COMMAND = 'notes:cmd';
 export const IPC_EVENT = 'notes:event';
 export const IPC_FLUSHED = 'notes:flushed';
-export const EVENT_NAMES: readonly AppEventName[] = ['page.changed', 'tree.changed', 'trash.changed', 'app.flush', 'settings.changed', 'database.changed', 'gdrive.changed'];
+export const EVENT_NAMES: readonly AppEventName[] = ['page.changed', 'tree.changed', 'trash.changed', 'app.openPage', 'app.flush', 'settings.changed', 'database.changed', 'gdrive.changed'];

@@ -1,12 +1,14 @@
 // The move-to picker (S13): a modal with a page list filtered by what is typed.
-// The page itself and its own sub-pages are listed but cannot be picked.
+// The page itself and its own sub-pages are listed but cannot be picked. Blocks use the same picker:
+// they can go to any page (database rows too), not to a database or the top level.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { FileText, CornerDownRight } from 'lucide-react';
+import { call } from '../lib/bridge.ts';
 import { allPages, movePageTo } from '../lib/pageActions.ts';
 import type { PageWithPath } from '../lib/pageActions.ts';
 import { t } from '../strings/index.ts';
-import { openMoveTo, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
+import { openBlockMove, openMoveTo, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
 import { WindowDim } from '../lib/windowDim.tsx';
 
 interface Choice {
@@ -18,15 +20,17 @@ interface Choice {
 }
 
 export function MoveToDialog() {
-  const { moveTarget } = useAppState();
+  const { moveTarget, blockMove } = useAppState();
+  if (blockMove !== null) return <Picker pageId={blockMove.fromPageId} onPick={blockMove.run} />;
   if (moveTarget === null) return null;
   return <Picker pageId={moveTarget} />;
 }
 
-function Picker({ pageId }: { pageId: string }) {
+/** `onPick`: blocks of this page are being moved, not the page. */
+function Picker({ pageId, onPick }: { pageId: string; onPick?: (targetPageId: string) => void }) {
   const m = t.shell.moveTo;
   const label = usePageLabel(pageId);
-  const title = label?.title ? label.title : UNTITLED;
+  const heading = onPick ? t.editor.blockMenu.moveToTitle : m.title(label?.title ? label.title : UNTITLED);
   const [pages, setPages] = useState<PageWithPath[] | null>(null);
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
@@ -35,10 +39,17 @@ function Picker({ pageId }: { pageId: string }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    allPages()
+    const load = async (): Promise<PageWithPath[]> => {
+      const tree = await allPages();
+      if (onPick === undefined) return tree;
+      const rows = (await call('page.suggest', { text: '', limit: 10_000 })).filter((p) => p.isRow);
+      return [...tree.filter((p) => p.kind !== 'database'), ...rows.map((p) => ({ ...p, path: [], level: 1 }))].filter((p) => p.id !== pageId);
+    };
+    load()
       .then(setPages)
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
     inputRef.current?.focus();
+    // the picker is drawn anew for each move
   }, []);
 
   const choices = useMemo<Choice[]>(() => {
@@ -48,7 +59,7 @@ function Picker({ pageId }: { pageId: string }) {
     for (const p of pages) if (p.parentId !== null && blocked.has(p.parentId)) blocked.add(p.id);
     const q = text.trim().toLowerCase();
     const list: Choice[] = [];
-    if (q === '') list.push({ id: null, title: m.topLevel, path: '', icon: null, disabled: me?.parentId === null ? m.currentParent : null });
+    if (q === '' && onPick === undefined) list.push({ id: null, title: m.topLevel, path: '', icon: null, disabled: me?.parentId === null ? m.currentParent : null });
     for (const p of pages) {
       const name = p.title === '' ? UNTITLED : p.title;
       if (q !== '' && !name.toLowerCase().includes(q)) continue;
@@ -57,21 +68,28 @@ function Picker({ pageId }: { pageId: string }) {
         title: name,
         path: p.path.join(' / '),
         icon: p.iconEmoji,
-        disabled: blocked.has(p.id) ? m.insideItself : me?.parentId === p.id ? m.currentParent : null,
+        disabled: onPick ? null : blocked.has(p.id) ? m.insideItself : me?.parentId === p.id ? m.currentParent : null,
       });
     }
     return list;
-  }, [pages, text, pageId, m]);
+  }, [pages, text, pageId, m, onPick]);
 
   useEffect(() => setActive(0), [text]);
+  useEffect(() => document.getElementById(`move-to-${active}`)?.scrollIntoView({ block: 'nearest' }), [active, choices]);
 
   const close = (): void => {
-    openMoveTo(null);
+    if (onPick) openBlockMove(null);
+    else openMoveTo(null);
     if (opener.current instanceof HTMLElement) opener.current.focus();
   };
 
   const pick = async (c: Choice | undefined): Promise<void> => {
     if (!c || c.disabled !== null) return;
+    if (onPick) {
+      close();
+      if (c.id !== null) onPick(c.id);
+      return;
+    }
     try {
       await movePageTo(pageId, c.id);
       close();
@@ -87,7 +105,7 @@ function Picker({ pageId }: { pageId: string }) {
     else if (e.key === 'Escape') {
       if (text !== '') setText('');
       else close();
-    } else return;
+    } else if (e.key !== 'Tab') return; // Tab stays: the box is the only stop in here
     e.preventDefault();
   };
 
@@ -97,12 +115,12 @@ function Picker({ pageId }: { pageId: string }) {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={m.title(title)}
+        aria-label={heading}
         data-testid="move-to"
         className="flex max-h-[80vh] w-(--tk-modal-moveto-width) flex-col rounded-xl border border-border bg-surface-raised shadow-modal"
       >
         <div className="border-b border-border p-4 pb-3">
-          <p className="mb-2 text-lg text-fg">{m.title(title)}</p>
+          <p className="mb-2 text-lg text-fg">{heading}</p>
           <input
             ref={inputRef}
             role="combobox"
@@ -131,6 +149,7 @@ function Picker({ pageId }: { pageId: string }) {
               data-testid="move-to-option"
               data-page-id={c.id ?? ''}
               onMouseEnter={() => setActive(i)}
+              onMouseDown={(e) => e.preventDefault()} // the box keeps the focus, also on a place that cannot be picked
               onClick={() => void pick(c)}
               className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm ${i === active ? 'bg-surface-hover outline-2 -outline-offset-2 outline-accent' : ''} ${
                 c.disabled !== null ? 'text-disabled' : 'text-fg'

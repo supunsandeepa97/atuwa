@@ -48,6 +48,7 @@ export const gdriveEn = {
   backUpNow: 'Back up now',
   uploading: 'Uploading…',
   uploaded: 'Uploaded to Google Drive.',
+  uploadedWithout: 'Uploaded to Google Drive, without the latest changes on the open page: they could not be saved yet.',
   checking: 'Working…',
   restoreFromDrive: 'Restore from Drive',
   hideList: 'Hide the list',

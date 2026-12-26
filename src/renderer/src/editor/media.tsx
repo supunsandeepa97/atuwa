@@ -2,7 +2,7 @@
 // Every file block keeps only `props.fileId` (plus its name and size): the bytes live in the main
 // process, which serves pictures, sound and video at notesfile://file/<id> and opens the rest with
 // the system's own apps. Nothing here loads anything from the web.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createReactBlockSpec } from '@blocknote/react';
 import { AlignCenter, AlignLeft, AlignRight, Download, ExternalLink, File as FileIcon, FileText, Globe, Maximize2, RefreshCw, Type } from 'lucide-react';
@@ -10,7 +10,7 @@ import { FILE_SCHEME } from '../../../shared/api.ts';
 import type { BookmarkPreview } from '../../../shared/api.ts';
 import type { FileRow } from '../../../data/types.ts';
 import { call } from '../lib/bridge.ts';
-import { openPage, UNTITLED, useCommitBeforeLeave, usePageLabel } from '../state/app.ts';
+import { attempt, notify, openPage, UNTITLED, useCommitBeforeLeave, usePageLabel } from '../state/app.ts';
 import { t } from '../strings/index.ts';
 import { WindowDim } from '../lib/windowDim.tsx';
 
@@ -39,9 +39,15 @@ export function filePropsOf(row: FileRow): { fileId: string; name: string; size:
  * file that only looks like a picture becomes a file card.
  */
 export async function uploadFile(file: File): Promise<Record<string, unknown>> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const row = await call('file.import', { bytes, name: file.name || 'file' });
-  return { type: kindOfMime(row.mime), props: filePropsOf(row) };
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const row = await call('file.import', { bytes, name: file.name || 'file' });
+    return { type: kindOfMime(row.mime), props: filePropsOf(row) };
+  } catch (err) {
+    // the editor swallows this and leaves an empty block: say why
+    notify(t.editor.media.addFailed(file.name, err instanceof Error ? err.message : ''), true);
+    throw err;
+  }
 }
 
 const stop = (e: ReactKeyboardEvent): void => e.stopPropagation();
@@ -164,6 +170,20 @@ function VisualMedia({ kind, props, editable, update }: {
     window.addEventListener('pointerup', up);
   };
 
+  /** Left and Right on the handle change the width a step at a time. */
+  const onResizeKey = (e: ReactKeyboardEvent<HTMLSpanElement>): void => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = frame.current;
+    if (!el) return;
+    const now = el.getBoundingClientRect().width;
+    const max = el.parentElement?.getBoundingClientRect().width ?? now;
+    const next = Math.round(Math.max(64, Math.min(max, now + (e.key === 'ArrowRight' ? 16 : -16))));
+    setWidth(next);
+    update({ width: next });
+  };
+
   const src = fileAddress(props.fileId);
   return (
     <div className="w-full" contentEditable={false} data-testid={`${kind}-block`} data-file-id={props.fileId}>
@@ -200,8 +220,13 @@ function VisualMedia({ kind, props, editable, update }: {
               aria-orientation="vertical"
               aria-label={t.editor.media.resize}
               data-testid="media-resize"
-              className="absolute right-0 top-0 flex h-full w-3 cursor-col-resize items-center justify-center opacity-0 group-hover:opacity-100"
+              tabIndex={0}
+              aria-valuenow={width > 0 ? width : undefined}
+              aria-valuemin={64}
+              aria-valuetext={width > 0 ? t.editor.media.width(width) : undefined}
+              className="absolute right-0 top-0 flex h-full w-3 cursor-col-resize items-center justify-center opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
               onPointerDown={startResize}
+              onKeyDown={onResizeKey}
             >
               <span className="h-10 w-1 rounded-full bg-border" />
             </span>
@@ -265,12 +290,19 @@ function AltInput({ value, onDone }: { value: string; onDone: (alt: string) => v
 function FullScreen({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     close.current?.focus();
+    return () => before?.focus();
+  }, []);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         onClose();
+      } else if (e.key === 'Tab') {
+        e.preventDefault(); // Close is the only stop while the picture fills the window
+        close.current?.focus();
       }
     };
     window.addEventListener('keydown', onKey, true);
@@ -354,7 +386,7 @@ const visualProps = { ...fileProps, width: { default: 0 }, align: { default: 'le
 
 type Upd = (p: Record<string, unknown>) => void;
 // BlockNote's own render props, kept loose here: each block only reads its props and updates them.
-type RenderArgs = { block: { props: Record<string, unknown> }; editor: { isEditable: boolean; updateBlock: (b: never, u: never) => unknown } };
+type RenderArgs = { block: { id: string; props: Record<string, unknown> }; editor: { isEditable: boolean; updateBlock: (b: never, u: never) => unknown } };
 
 function useUpdate({ block, editor }: RenderArgs): Upd {
   return (p) => void editor.updateBlock(block as never, { props: p } as never);
@@ -421,8 +453,9 @@ function BookmarkView({ args }: { args: RenderArgs }) {
   const [problem, setProblem] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (p.url === '' && editable) input.current?.focus();
-  }, [p.url, editable]);
+    // only right after it was made from the slash menu, not every time its page is opened
+    if (freshPickers.delete(args.block.id)) input.current?.focus();
+  }, [args.block.id]);
 
   const fetchPreview = async (raw: string): Promise<void> => {
     const text = raw.trim();
@@ -483,7 +516,7 @@ function BookmarkView({ args }: { args: RenderArgs }) {
     );
   }
 
-  const open = (): void => void call('app.openExternal', { url: p.url }).catch(() => undefined);
+  const open = (): void => void attempt(() => call('app.openExternal', { url: p.url }));
   return (
     <div className="w-full" contentEditable={false} data-testid="bookmark-block" data-url={p.url} data-state={p.offline ? 'offline' : 'ready'}>
       <div className="group flex w-full overflow-hidden rounded-md border border-border hover:bg-surface-hover">
@@ -540,14 +573,25 @@ export function markFreshPicker(blockId: string): void {
 function PagePicker({ blockId, onPick }: { blockId: string; onPick: (pageId: string) => void }) {
   const [query, setQuery] = useState('');
   const [pages, setPages] = useState<{ id: string; title: string; iconEmoji: string | null }[]>([]);
+  const [active, setActive] = useState(0);
+  // the words the list answers: Enter pressed before the answer waits for it
+  const answered = useRef<string | null>(null);
+  const enterWaits = useRef(false);
+  const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (freshPickers.delete(blockId)) input.current?.focus();
   }, [blockId]);
   useEffect(() => {
     let live = true;
+    enterWaits.current = false;
     void call('page.suggest', { text: query, limit: 8 }).then((list) => {
-      if (live) setPages(list.map((p) => ({ id: p.id, title: p.title, iconEmoji: p.iconEmoji })));
+      if (!live) return;
+      answered.current = query;
+      setActive(0);
+      setPages(list.map((p) => ({ id: p.id, title: p.title, iconEmoji: p.iconEmoji })));
+      if (enterWaits.current && list[0]) onPick(list[0].id);
+      enterWaits.current = false;
     }).catch(() => undefined);
     return () => {
       live = false;
@@ -558,6 +602,10 @@ function PagePicker({ blockId, onPick }: { blockId: string; onPick: (pageId: str
       <input
         ref={input}
         type="text"
+        role="combobox"
+        aria-expanded={pages.length > 0}
+        aria-controls={listId}
+        aria-activedescendant={pages[active] ? `${listId}-${active}` : undefined}
         data-testid="link-to-page-search"
         aria-label={t.editor.linkToPage.searchLabel}
         placeholder={t.editor.linkToPage.placeholder}
@@ -566,14 +614,22 @@ function PagePicker({ blockId, onPick }: { blockId: string; onPick: (pageId: str
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
           stop(e);
-          if (e.key === 'Enter' && pages[0]) onPick(pages[0].id);
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((a) => Math.max(0, Math.min(pages.length - 1, a + (e.key === 'ArrowDown' ? 1 : -1))));
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            const hit = pages[active];
+            if (answered.current !== query) enterWaits.current = true;
+            else if (hit) onPick(hit.id);
+          }
         }}
       />
-      <ul role="listbox" aria-label={t.editor.linkToPage.searchLabel} className="mt-1">
+      <ul id={listId} role="listbox" aria-label={t.editor.linkToPage.searchLabel} className="mt-1">
         {pages.length === 0 ? <li className="px-1 text-sm text-faint">{t.editor.linkToPage.none}</li> : null}
-        {pages.map((p) => (
-          <li key={p.id} role="option" aria-selected={false}>
-            <button type="button" data-testid="link-to-page-option" className="flex w-full items-center gap-1 rounded-sm px-1 py-0.5 text-left text-sm text-fg hover:bg-surface-hover" onClick={() => onPick(p.id)}>
+        {pages.map((p, i) => (
+          <li key={p.id} id={`${listId}-${i}`} role="option" aria-selected={i === active} className={i === active ? 'rounded-sm bg-surface-hover' : undefined}>
+            <button type="button" tabIndex={-1} data-testid="link-to-page-option" className="flex w-full items-center gap-1 rounded-sm px-1 py-0.5 text-left text-sm text-fg hover:bg-surface-hover" onClick={() => onPick(p.id)}>
               <span aria-hidden="true" className="inline-flex w-5 justify-center">{p.iconEmoji ?? <FileText size={14} strokeWidth={1.75} />}</span>
               {p.title === '' ? UNTITLED : p.title}
             </button>
