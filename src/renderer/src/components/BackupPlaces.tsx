@@ -1,7 +1,7 @@
-// Settings, Backups, "Google Drive": optional encrypted backup to the user's own Google Drive.
-// Off until Connect. The window never talks to Google: every call goes through the main process
+// Settings, Backups: the two optional places for encrypted copies, a folder the person picks and
+// their own Google Drive. Both show the same screens; only the first step differs. Off until then. The window never talks to Google: every call goes through the main process
 // (gdrive.* commands).
-import { useEffect, useId, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { GDriveCopy, GDriveStatus } from '../../../shared/api.ts';
 import { call, onEvent } from '../lib/bridge.ts';
@@ -37,8 +37,29 @@ function Field({ label, children }: { label: string; children: (id: string) => R
   );
 }
 
-export function GoogleDriveSection() {
-  const s = t.gdrive;
+interface Place {
+  id: 'gdrive' | 'folder';
+  s: typeof t.gdrive;
+}
+const DRIVE: Place = { id: 'gdrive', s: t.gdrive };
+const FOLDER: Place = { id: 'folder', s: t.folderBackup };
+const PlaceContext = createContext<Place>(DRIVE);
+
+export function BackupPlaces() {
+  return (
+    <>
+      <PlaceContext.Provider value={FOLDER}>
+        <PlaceSection />
+      </PlaceContext.Provider>
+      <PlaceContext.Provider value={DRIVE}>
+        <PlaceSection />
+      </PlaceContext.Provider>
+    </>
+  );
+}
+
+function PlaceSection() {
+  const { id, s } = useContext(PlaceContext);
   const [st, setSt] = useState<GDriveStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -46,7 +67,7 @@ export function GoogleDriveSection() {
 
   const refresh = async (): Promise<void> => {
     try {
-      setSt(await call('gdrive.status'));
+      setSt(await call(`${id}.status`));
     } catch (err) {
       setError(errText(err));
     }
@@ -78,19 +99,19 @@ export function GoogleDriveSection() {
   const busy = working || st.busy !== null;
 
   return (
-    <section className="flex flex-col gap-3 border-b border-border py-4 last:border-b-0" data-testid="gdrive-section" aria-labelledby="gdrive-heading">
-      <h4 id="gdrive-heading" className="m-0 text-sm font-semibold text-fg">
+    <section className="flex flex-col gap-3 border-b border-border py-4 last:border-b-0" data-testid={`${id}-section`} aria-labelledby={`${id}-heading`}>
+      <h4 id={`${id}-heading`} className="m-0 text-sm font-semibold text-fg">
         {s.heading}
         {st.testServer ? <span className="ms-2 text-xs font-normal text-warning">{s.testServer}</span> : null}
       </h4>
-      {!st.available ? <p className="text-sm text-muted">{s.unavailable}</p> : st.connected ? <Connected st={st} busy={busy} act={act} /> : <NotConnected st={st} busy={busy} act={act} />}
+      {!st.available ? <p className="text-sm text-muted">{s.unavailable}</p> : st.connected ? <Connected st={st} busy={busy} act={act} /> : id === 'folder' ? <NoFolder busy={busy} act={act} /> : <NotConnected st={st} busy={busy} act={act} />}
       {message !== null ? (
-        <p role="status" data-testid="gdrive-message" className="text-sm text-muted">
+        <p role="status" data-testid={`${id}-message`} className="text-sm text-muted">
           {message}
         </p>
       ) : null}
       {error !== null ? (
-        <p role="alert" data-testid="gdrive-error" className="text-sm text-danger">
+        <p role="alert" data-testid={`${id}-error`} className="text-sm text-danger">
           {error}
         </p>
       ) : null}
@@ -99,6 +120,22 @@ export function GoogleDriveSection() {
 }
 
 type Act = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
+
+function NoFolder({ busy, act }: { busy: boolean; act: Act }) {
+  const s = t.folderBackup;
+  return (
+    <>
+      <p className="text-sm text-fg" data-testid="folder-off">
+        {s.off}
+      </p>
+      <p className="text-sm text-muted">{s.intro}</p>
+      <p className="text-xs text-faint">{s.setupHelp}</p>
+      <button type="button" className={buttonClass} data-testid="folder-choose" disabled={busy} onClick={() => void act(() => call('folder.choose'))}>
+        {s.connect}
+      </button>
+    </>
+  );
+}
 
 function NotConnected({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Act }) {
   const s = t.gdrive;
@@ -173,15 +210,20 @@ function NotConnected({ st, busy, act }: { st: GDriveStatus; busy: boolean; act:
 }
 
 function Connected({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Act }) {
-  const s = t.gdrive;
+  const { id: at, s } = useContext(PlaceContext);
   const [confirmOff, setConfirmOff] = useState(false);
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <p className="m-0 flex-1 text-sm text-fg" data-testid="gdrive-account">
-          {st.email ? s.connectedAs(st.email) : s.connectedNoEmail}
+        <p className="m-0 min-w-0 flex-1 text-sm break-words text-fg" data-testid={`${at}-account`}>
+          {st.folder !== null ? s.connectedAs(st.folder) : st.email ? s.connectedAs(st.email) : s.connectedNoEmail}
         </p>
-        <button type="button" className={buttonClass} data-testid="gdrive-disconnect" disabled={busy} onClick={() => setConfirmOff(true)}>
+        {at === 'folder' ? (
+          <button type="button" className={buttonClass} data-testid="folder-change" disabled={busy} onClick={() => void act(() => call('folder.choose'))}>
+            {t.folderBackup.change}
+          </button>
+        ) : null}
+        <button type="button" className={buttonClass} data-testid={`${at}-disconnect`} disabled={busy} onClick={() => setConfirmOff(true)}>
           {s.disconnect}
         </button>
       </div>
@@ -191,7 +233,7 @@ function Connected({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Ac
       {st.keyState === 'ready' && !st.needsReconnect ? <Ready st={st} busy={busy} act={act} /> : null}
       {st.keyState !== 'ready' ? <p className="text-xs text-faint">{s.autoWaiting}</p> : null}
       {st.lastError !== null ? (
-        <p className="text-sm text-danger" data-testid="gdrive-last-error">
+        <p className="text-sm text-danger" data-testid={`${at}-last-error`}>
           {s.lastError(st.lastError, st.lastErrorAt ? formatWhen(st.lastErrorAt) : '')}
         </p>
       ) : null}
@@ -202,7 +244,7 @@ function Connected({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Ac
           confirmLabel={s.disconnectButton}
           onConfirm={() => {
             setConfirmOff(false);
-            void act(() => call('gdrive.disconnect'));
+            void act(() => call(`${at}.disconnect`));
           }}
           onCancel={() => setConfirmOff(false)}
         />
@@ -212,11 +254,11 @@ function Connected({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Ac
 }
 
 function ReconnectRow({ busy, act }: { busy: boolean; act: Act }) {
-  const s = t.gdrive;
+  const { id: at, s } = useContext(PlaceContext);
   return (
     <div className="flex items-center gap-3">
       <p className="m-0 flex-1 text-sm text-danger">{s.reconnect}</p>
-      <button type="button" className={buttonClass} data-testid="gdrive-reconnect" disabled={busy} onClick={() => void act(() => call('gdrive.connect'))}>
+      <button type="button" className={buttonClass} data-testid={`${at}-reconnect`} disabled={busy} onClick={() => void act(() => call('gdrive.connect'))}>
         {s.connect}
       </button>
     </div>
@@ -224,7 +266,7 @@ function ReconnectRow({ busy, act }: { busy: boolean; act: Act }) {
 }
 
 function SetPassphrase({ busy, act }: { busy: boolean; act: Act }) {
-  const s = t.gdrive;
+  const { id: at, s } = useContext(PlaceContext);
   const [one, setOne] = useState('');
   const [two, setTwo] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -233,31 +275,31 @@ function SetPassphrase({ busy, act }: { busy: boolean; act: Act }) {
     if (one.length < 8) return setProblem(s.tooShort);
     if (one !== two) return setProblem(s.mismatch);
     setProblem(null);
-    const ok = await act(() => call('gdrive.setPassphrase', { passphrase: one }));
+    const ok = await act(() => call(`${at}.setPassphrase`, { passphrase: one }));
     if (ok) {
       setOne('');
       setTwo('');
     }
   };
   return (
-    <form className="flex flex-col gap-3 rounded-md border border-border bg-surface p-3" data-testid="gdrive-set-form" onSubmit={(e) => void submit(e)}>
+    <form className="flex flex-col gap-3 rounded-md border border-border bg-surface p-3" data-testid={`${at}-set-form`} onSubmit={(e) => void submit(e)}>
       <p className="m-0 text-sm font-semibold text-fg">{s.setTitle}</p>
       <p className="m-0 text-sm text-muted">{s.setBody}</p>
-      <p className="m-0 text-sm text-warning" data-testid="gdrive-warning">
+      <p className="m-0 text-sm text-warning" data-testid={`${at}-warning`}>
         {s.warning}
       </p>
       <Field label={s.passphrase}>
-        {(id) => <input id={id} type="password" data-testid="gdrive-passphrase" className={inputClass} autoComplete="new-password" disabled={busy} value={one} onChange={(e) => setOne(e.target.value)} />}
+        {(id) => <input id={id} type="password" data-testid={`${at}-passphrase`} className={inputClass} autoComplete="new-password" disabled={busy} value={one} onChange={(e) => setOne(e.target.value)} />}
       </Field>
       <Field label={s.repeat}>
-        {(id) => <input id={id} type="password" data-testid="gdrive-passphrase2" className={inputClass} autoComplete="new-password" disabled={busy} value={two} onChange={(e) => setTwo(e.target.value)} />}
+        {(id) => <input id={id} type="password" data-testid={`${at}-passphrase2`} className={inputClass} autoComplete="new-password" disabled={busy} value={two} onChange={(e) => setTwo(e.target.value)} />}
       </Field>
       {problem !== null ? (
-        <p role="alert" className="m-0 text-sm text-danger" data-testid="gdrive-passphrase-problem">
+        <p role="alert" className="m-0 text-sm text-danger" data-testid={`${at}-passphrase-problem`}>
           {problem}
         </p>
       ) : null}
-      <button type="submit" className={buttonClass} data-testid="gdrive-set-passphrase" disabled={busy}>
+      <button type="submit" className={buttonClass} data-testid={`${at}-set-passphrase`} disabled={busy}>
         {busy ? s.checking : s.setButton}
       </button>
     </form>
@@ -265,21 +307,21 @@ function SetPassphrase({ busy, act }: { busy: boolean; act: Act }) {
 }
 
 function Unlock({ busy, act }: { busy: boolean; act: Act }) {
-  const s = t.gdrive;
+  const { id: at, s } = useContext(PlaceContext);
   const [pass, setPass] = useState('');
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
-    const ok = await act(() => call('gdrive.unlock', { passphrase: pass }));
+    const ok = await act(() => call(`${at}.unlock`, { passphrase: pass }));
     if (ok) setPass('');
   };
   return (
-    <form className="flex flex-col gap-3 rounded-md border border-border bg-surface p-3" data-testid="gdrive-unlock-form" onSubmit={(e) => void submit(e)}>
+    <form className="flex flex-col gap-3 rounded-md border border-border bg-surface p-3" data-testid={`${at}-unlock-form`} onSubmit={(e) => void submit(e)}>
       <p className="m-0 text-sm font-semibold text-fg">{s.unlockTitle}</p>
       <p className="m-0 text-sm text-muted">{s.unlockBody}</p>
       <Field label={s.unlockField}>
-        {(id) => <input id={id} type="password" data-testid="gdrive-unlock-input" className={inputClass} autoComplete="current-password" disabled={busy} value={pass} onChange={(e) => setPass(e.target.value)} />}
+        {(id) => <input id={id} type="password" data-testid={`${at}-unlock-input`} className={inputClass} autoComplete="current-password" disabled={busy} value={pass} onChange={(e) => setPass(e.target.value)} />}
       </Field>
-      <button type="submit" className={buttonClass} data-testid="gdrive-unlock" disabled={busy || pass === ''}>
+      <button type="submit" className={buttonClass} data-testid={`${at}-unlock`} disabled={busy || pass === ''}>
         {busy ? s.checking : s.unlockButton}
       </button>
     </form>
@@ -287,14 +329,14 @@ function Unlock({ busy, act }: { busy: boolean; act: Act }) {
 }
 
 function Ready({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Act }) {
-  const s = t.gdrive;
+  const { id: at, s } = useContext(PlaceContext);
   const [copies, setCopies] = useState<GDriveCopy[] | null>(null);
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<GDriveCopy | null>(null);
 
   const loadCopies = async (): Promise<void> => {
     setCopies(null);
-    await act(async () => setCopies(await call('gdrive.list')));
+    await act(async () => setCopies(await call(`${at}.list`)));
   };
   const toggleList = async (): Promise<void> => {
     if (open) return setOpen(false);
@@ -303,7 +345,7 @@ function Ready({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Act })
   };
   const backUp = async (): Promise<void> => {
     const whole = await saveOpenPage();
-    const ok = await act(() => call('gdrive.backupNow'), whole ? s.uploaded : s.uploadedWithout);
+    const ok = await act(() => call(`${at}.backupNow`), whole ? s.uploaded : s.uploadedWithout);
     if (ok && open) await loadCopies();
   };
   const restore = async (copy: GDriveCopy): Promise<void> => {
@@ -313,7 +355,7 @@ function Ready({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Act })
       if (!(await saveOpenPage())) throw new Error(t.desktop.settings.unsavedFirst);
       await saveSession();
       try {
-        await call('gdrive.restore', { fileId: copy.id });
+        await call(`${at}.restore`, { fileId: copy.id });
       } catch (err) {
         throw new Error(s.failed(errText(err)));
       }
@@ -323,14 +365,14 @@ function Ready({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Act })
   return (
     <>
       <p className="m-0 text-sm text-muted">{s.autoOn}</p>
-      <p className="m-0 text-sm text-muted" data-testid="gdrive-last-upload">
+      <p className="m-0 text-sm text-muted" data-testid={`${at}-last-upload`}>
         {st.lastUploadAt ? s.lastUpload(formatWhen(st.lastUploadAt)) : s.never}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={buttonClass} data-testid="gdrive-backup-now" disabled={busy} onClick={() => void backUp()}>
+        <button type="button" className={buttonClass} data-testid={`${at}-backup-now`} disabled={busy} onClick={() => void backUp()}>
           {st.busy === 'uploading' ? s.uploading : s.backUpNow}
         </button>
-        <button type="button" className={buttonClass} data-testid="gdrive-show-copies" aria-expanded={open} disabled={busy && !open} onClick={() => void toggleList()}>
+        <button type="button" className={buttonClass} data-testid={`${at}-show-copies`} aria-expanded={open} disabled={busy && !open} onClick={() => void toggleList()}>
           {open ? s.hideList : s.restoreFromDrive}
         </button>
         {st.busy === 'restoring' ? <span className="text-sm text-muted">{s.restoring}</span> : null}
@@ -339,12 +381,12 @@ function Ready({ st, busy, act }: { st: GDriveStatus; busy: boolean; act: Act })
         <div className="flex flex-col gap-1">
           {copies === null ? <p className="m-0 text-sm text-muted">{s.loading}</p> : null}
           {copies !== null && copies.length === 0 ? <p className="m-0 text-sm text-muted">{s.noCopies}</p> : null}
-          <ul aria-label={s.listLabel} data-testid="gdrive-copies" className="m-0 flex list-none flex-col p-0">
+          <ul aria-label={s.listLabel} data-testid={`${at}-copies`} className="m-0 flex list-none flex-col p-0">
             {(copies ?? []).map((c) => (
-              <li key={c.id} data-testid="gdrive-copy-row" data-id={c.id} className="flex items-center gap-3 rounded-md px-2 py-1 hover:bg-surface-hover">
+              <li key={c.id} data-testid={`${at}-copy-row`} data-id={c.id} className="flex items-center gap-3 rounded-md px-2 py-1 hover:bg-surface-hover">
                 <span className="flex-1 text-sm text-fg">{formatWhen(c.createdAt)}</span>
                 <span className="text-xs text-faint">{formatBytes(c.sizeBytes)}</span>
-                <button type="button" className={buttonClass} data-testid="gdrive-copy-restore" disabled={busy} onClick={() => setConfirm(c)}>
+                <button type="button" className={buttonClass} data-testid={`${at}-copy-restore`} disabled={busy} onClick={() => setConfirm(c)}>
                   {s.restore}
                 </button>
               </li>

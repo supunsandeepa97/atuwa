@@ -7,7 +7,7 @@ import { shellEn } from './shell.ts';
 import { editorEn } from './editor.ts';
 import { desktopEn } from './desktop.ts';
 import { databasesEn } from './databases.ts';
-import { gdriveEn } from './gdrive.ts';
+import { folderBackupEn, gdriveEn } from './gdrive.ts';
 
 export const strings = {
   shell: shellEn,
@@ -15,6 +15,7 @@ export const strings = {
   desktop: desktopEn,
   db: databasesEn,
   gdrive: gdriveEn,
+  folderBackup: folderBackupEn,
 };
 
 export type Strings = typeof strings;

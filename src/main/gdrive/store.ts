@@ -11,6 +11,8 @@ import type { BackupKey } from './crypto.ts';
 
 export const STATE_FILE = 'gdrive.json';
 export const SECRETS_FILE = 'gdrive-secrets.bin';
+/** The same two files for the backup to a folder. */
+export const FOLDER_FILES = { state: 'folder-backup.json', secrets: 'folder-backup-secrets.bin' } as const;
 
 /** Seals text so only this Windows user on this PC can open it. */
 export interface Sealer {
@@ -22,6 +24,8 @@ export interface Sealer {
 export type KeyState = 'none' | 'needs-set' | 'needs-unlock' | 'ready';
 
 export interface GDriveState {
+  /** The backup folder in use (folder backup only). */
+  folder: string | null;
   /** Switched on by Connect, off by Disconnect. */
   enabled: boolean;
   clientId: string;
@@ -45,6 +49,7 @@ export interface GDriveSecrets {
 }
 
 export const DEFAULT_STATE: GDriveState = {
+  folder: null,
   enabled: false,
   clientId: '',
   email: null,
@@ -71,9 +76,9 @@ export interface Store {
   writeSecrets(patch: { [K in keyof GDriveSecrets]?: GDriveSecrets[K] | undefined }): void;
 }
 
-export function createStore(dataDir: string, sealer: Sealer): Store {
-  const stateFile = join(dataDir, STATE_FILE);
-  const secretsFile = join(dataDir, SECRETS_FILE);
+export function createStore(dataDir: string, sealer: Sealer, names: { state: string; secrets: string } = { state: STATE_FILE, secrets: SECRETS_FILE }): Store {
+  const stateFile = join(dataDir, names.state);
+  const secretsFile = join(dataDir, names.secrets);
   let secrets: GDriveSecrets | null = null;
 
   const readState = (): GDriveState => {

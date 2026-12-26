@@ -85,6 +85,8 @@ let db: Sqlite | null = null;
 let ctxRef: Ctx | null = null;
 /** Google Drive backup (off until the user connects). */
 let gdrive: GDrive | null = null;
+/** Backup to a folder the person picks (off until one is chosen). */
+let folderBackup: GDrive | null = null;
 const closer = createCloser<BrowserWindow>({
   save: (win, round) => win.webContents.send(`${IPC_EVENT}:app.flush`, { round }),
   ask: async (win, late, signal) => {
@@ -529,18 +531,18 @@ function start(allowEmpty = false): void {
   // ----- Google Drive backup. Network only after the user presses Connect (D1). -----
   // NOTESAPP_GDRIVE_TEST_SERVER (a local fake Google) is honoured only when not packaged (D31).
   const { endpoints, test: gdriveTest } = resolveEndpoints({ packaged: app.isPackaged, testServer: process.env.NOTESAPP_GDRIVE_TEST_SERVER });
-  const drive = createGDrive({
+  const backupDeps = {
     dataDir,
     endpoints,
     testServer: gdriveTest,
     sealer: {
       available: () => safeStorage.isEncryptionAvailable(),
-      seal: (text) => safeStorage.encryptString(text),
-      open: (data) => safeStorage.decryptString(data),
+      seal: (text: string) => safeStorage.encryptString(text),
+      open: (data: Buffer) => safeStorage.decryptString(data),
     },
     // the system browser, never an app window (D5). With the test server, "the browser" is a
     // fetch that follows the fake sign-in page's redirect back to the loopback listener.
-    openBrowser: async (url) => {
+    openBrowser: async (url: string) => {
       if (gdriveTest) {
         const res = await fetch(url);
         await res.text();
@@ -556,7 +558,7 @@ function start(allowEmpty = false): void {
       const b = listBackups(ctx).find((x) => !x.beforeUpdate);
       return b ? { path: b.path, name: b.name } : null;
     },
-    restoreFile: (path) => {
+    restoreFile: (path: string) => {
       restoreFromFile(swapDeps, path);
       bringFilesBack();
       reloadAfterRestore();
@@ -565,8 +567,11 @@ function start(allowEmpty = false): void {
     onChange: () => {
       for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(`${IPC_EVENT}:gdrive.changed`, {});
     },
-  });
+  };
+  const drive = createGDrive(backupDeps);
   gdrive = drive;
+  const folder = createGDrive({ ...backupDeps, place: 'folder', testServer: false });
+  folderBackup = folder;
   /** Google Drive refusals reach the window as plain words. */
   const gd = <I, O>(fn: (input: I) => Promise<O> | O) => async (_event: IpcMainInvokeEvent, input: I): Promise<O> => {
     try {
@@ -575,6 +580,15 @@ function start(allowEmpty = false): void {
       if (err instanceof GDriveError) throw dataError('invalid', err.message);
       throw err;
     }
+  };
+
+  const chooseFolder = async (event: IpcMainInvokeEvent): Promise<unknown> => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const opts = { title: 'Choose a folder for the backups', buttonLabel: 'Use this folder', properties: ['openDirectory' as const, 'createDirectory' as const] };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    const path = res.filePaths[0];
+    if (res.canceled || path === undefined) return null;
+    return gd(() => folder.useFolder(path))(event, undefined);
   };
 
   const asyncCommands: Record<AsyncCommand, (event: IpcMainInvokeEvent, input: never) => Promise<unknown>> = {
@@ -605,6 +619,14 @@ function start(allowEmpty = false): void {
     'gdrive.backupNow': gd(() => drive.backupNow()),
     'gdrive.list': gd(() => drive.list()),
     'gdrive.restore': gd((input: { fileId?: unknown }) => drive.restore(String(input?.fileId ?? ''))),
+    'folder.status': gd(() => folder.status()),
+    'folder.choose': (event) => chooseFolder(event),
+    'folder.setPassphrase': gd((input: { passphrase?: unknown }) => folder.setPassphrase(String(input?.passphrase ?? ''))),
+    'folder.unlock': gd((input: { passphrase?: unknown }) => folder.unlock(String(input?.passphrase ?? ''))),
+    'folder.disconnect': gd(() => folder.disconnect()),
+    'folder.backupNow': gd(() => folder.backupNow()),
+    'folder.list': gd(() => folder.list()),
+    'folder.restore': gd((input: { fileId?: unknown }) => folder.restore(String(input?.fileId ?? ''))),
   };
 
   // notesfile://file/<id>: stored pictures, sound and video only (an allow-list by stored type),
@@ -701,7 +723,10 @@ function start(allowEmpty = false): void {
   // After the window is up: upload the newest local backup if Google Drive backup is on and it is
   // not in Drive yet (D23). Never blocks: it runs in the background and a failure only shows in
   // Settings, with another try later and at the next start.
-  setTimeout(() => void drive.autoUpload(), 5000).unref();
+  setTimeout(() => {
+    void drive.autoUpload();
+    void folder.autoUpload();
+  }, 5000).unref();
 
   // An app left open for days still makes its daily backup and sends it to Drive.
   setInterval(() => {
@@ -712,6 +737,7 @@ function start(allowEmpty = false): void {
       console.error('[notesapp] daily jobs failed', err);
     }
     void drive.autoUpload();
+    void folder.autoUpload();
   }, JOBS_EVERY_MS).unref();
 
   app.on('window-all-closed', () => {
@@ -726,7 +752,8 @@ type AsyncCommand =
   | 'file.pickImage' | 'file.pick' | 'file.saveAs' | 'file.open' | 'bookmark.preview'
   | 'window.whoami' | 'window.open' | 'window.saveLayout' | 'window.zoom' | 'window.dim' | 'page.claim' | 'page.release' | 'backup.restore'
   | 'gdrive.status' | 'gdrive.configure' | 'gdrive.connect' | 'gdrive.cancelConnect' | 'gdrive.setPassphrase' | 'gdrive.unlock'
-  | 'gdrive.disconnect' | 'gdrive.backupNow' | 'gdrive.list' | 'gdrive.restore';
+  | 'gdrive.disconnect' | 'gdrive.backupNow' | 'gdrive.list' | 'gdrive.restore'
+  | 'folder.status' | 'folder.choose' | 'folder.setPassphrase' | 'folder.unlock' | 'folder.disconnect' | 'folder.backupNow' | 'folder.list' | 'folder.restore';
 
 function dataError(code: DataErrorCode, message: string): DataError {
   return new DataError(code, message);
@@ -977,6 +1004,7 @@ function markFile(path: string, zone: string): void {
 
 /** Folds the write-ahead log back into notes.db and closes the file. */
 function closeDatabase(): void {
+  folderBackup?.shutdown();
   gdrive?.shutdown(); // stops an upload in flight; the next start tries again
   if (!db) return;
   try {

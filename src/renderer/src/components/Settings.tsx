@@ -1,5 +1,5 @@
 // The settings window (S15): appearance, reading text size, window zoom, start-up, backups with
-// restore (local, and optionally Google Drive), the search index, and an About block. Opened from the sidebar and with Ctrl+,.
+// restore (on this PC, and optionally a folder or Google Drive), the search index, and an About block. Opened from the sidebar and with Ctrl+,.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -11,7 +11,7 @@ import { t } from '../strings/index.ts';
 import { attempt, saveOpenPage, saveSession, setSettingsOpen, useAppState } from '../state/app.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { WindowDim } from '../lib/windowDim.tsx';
-import { GoogleDriveSection } from './GoogleDriveSection.tsx';
+import { BackupPlaces } from './BackupPlaces.tsx';
 
 type Section = 'appearance' | 'startup' | 'backups' | 'search' | 'about';
 const SECTIONS: Section[] = ['appearance', 'startup', 'backups', 'search', 'about'];
@@ -240,7 +240,7 @@ function Backups() {
           ))}
         </ul>
       </Row>
-      <GoogleDriveSection />
+      <BackupPlaces />
       {confirm !== null ? (
         <ConfirmDialog
           title={s.confirmTitle}

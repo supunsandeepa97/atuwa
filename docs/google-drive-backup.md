@@ -1,5 +1,7 @@
 # Setting up Google Drive backup
 
+> **There is an easier way.** If Google Drive for desktop is on your PC, use a [backup folder](backup-folder.md) inside it: no Google Cloud project, the same encryption. This page is for backing up without Google's desktop app.
+
 Atuwa has no Google account of its own and no server. To back up to **your** Google Drive, you create a small "OAuth client" in **your own** Google Cloud project, once, and paste its two codes into Atuwa. It takes about 10 minutes. Nobody else ever sees the codes or the backups.
 
 Checked against Google's pages on 30 Nov 2026 (links at the end). Google renames console menus from time to time; if a name below differs, look for the nearest match.
@@ -73,7 +75,7 @@ What Google requires for that:
 You can publish straight away, or stay in Testing and reconnect weekly. Either works.
 
 ### 9. Connect Atuwa
-1. In Atuwa, open **Settings** (Ctrl+,), then **Backups**, and scroll to **Google Drive**.
+1. In Atuwa, open **Settings** (Ctrl+,), then **Backups**, and scroll to **Google Drive (advanced)**.
 2. Paste the **Client ID** and the **Client secret**, then click **Save**.
 3. Click **Connect**. Your normal web browser opens Google's sign-in page.
    - Atuwa never shows Google's page inside its own window.

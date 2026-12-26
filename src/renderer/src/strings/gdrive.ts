@@ -1,11 +1,11 @@
-// Labels for the Google Drive part of Settings, Backups.
+// Labels for the two backup places in Settings, Backups: Google Drive and a folder.
 export const gdriveEn = {
-  heading: 'Google Drive',
+  heading: 'Google Drive (advanced)',
   off: 'Off. Nothing leaves this computer.',
   intro:
     'Keeps an encrypted copy of your notes in your own Google Drive, in a hidden folder only this app can see. It uploads after the daily backup and keeps the newest 14 copies there.',
   setupHelp:
-    'You need a client ID and client secret from your own Google Cloud project. The steps are in docs/google-drive-backup.md in the project on GitHub.',
+    'This needs about 10 minutes of setup. With Google Drive for desktop on this PC, a backup folder inside it does the same without any setup. Otherwise you need a client ID and client secret from your own Google Cloud project. The steps are in docs/google-drive-backup.md in the project on GitHub.',
   clientId: 'Client ID',
   clientSecret: 'Client secret',
   clientSecretKept: 'Client secret (saved; leave empty to keep it)',
@@ -62,4 +62,39 @@ export const gdriveEn = {
     `All pages will be put back as they were on ${when}. A fresh backup of everything as it is now is made on this PC first, so nothing is lost.`,
   confirmButton: 'Restore from Drive',
   failed: (message: string) => `The copy could not be restored. Your current pages are unchanged. (${message})`,
+};
+
+export const folderBackupEn = {
+  ...gdriveEn,
+  heading: 'Backup folder',
+  off: 'Off. Choose a folder to keep a second copy of your notes there.',
+  intro:
+    'Use a USB stick, a network drive, or a folder that OneDrive, Dropbox or Google Drive for desktop keeps in sync. After the daily backup, Atuwa puts an encrypted copy there and keeps the newest 14.',
+  setupHelp: 'On a new PC, choose the same folder and type your passphrase to get everything back.',
+  connect: 'Choose a folder…',
+  change: 'Change folder…',
+  disconnect: 'Stop using it',
+  disconnectTitle: 'Stop using this backup folder?',
+  disconnectBody:
+    'Automatic copies stop, and this PC forgets the backup key. The copies already in the folder stay there. To use them again, choose the folder and type your passphrase.',
+  disconnectButton: 'Stop using it',
+  connectedAs: (folder: string) => `Folder: ${folder}`,
+  autoOn: 'Automatic copy: on, after the daily backup.',
+  autoWaiting: 'Automatic copies start once the backup passphrase is set.',
+  lastUpload: (when: string) => `Last copy: ${when}`,
+  never: 'Last copy: none yet',
+  unavailable: 'Windows cannot protect the backup key on this PC, so a backup folder cannot be used.',
+  setBody: 'Everything is encrypted on this PC before it goes to the folder, so a lost USB stick or your cloud service cannot show your notes.',
+  warning:
+    'If you forget this passphrase, nobody can open the copies in the folder: not you, not the app’s maker. Your notes on this PC are not affected. Write it down somewhere safe.',
+  unlockBody: 'This folder already holds Atuwa backups. Type the passphrase they were made with.',
+  uploading: 'Copying…',
+  uploaded: 'Copied to the backup folder.',
+  uploadedWithout: 'Copied to the backup folder, without the latest changes on the open page: they could not be saved yet.',
+  restoreFromDrive: 'Restore from the folder',
+  noCopies: 'No copies in this folder yet.',
+  listLabel: 'Copies in the backup folder',
+  restoring: 'Reading and checking…',
+  confirmTitle: 'Restore this copy from the backup folder?',
+  confirmButton: 'Restore this copy',
 };

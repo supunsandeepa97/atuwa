@@ -55,7 +55,8 @@ Atuwa doesn't update itself. To update, run the newer installer. If Atuwa is ope
 
 **Backups**
 - A copy every day, restored from Settings with one click
-- Optional encrypted copies in [your own Google Drive](docs/google-drive-backup.md)
+- Optional encrypted copies in [a folder you choose](docs/backup-folder.md): a USB stick, a network drive, or OneDrive, Dropbox or Google Drive for desktop
+- Optional encrypted copies straight to [your own Google Drive](docs/google-drive-backup.md)
 
 ![An Atuwa database in dark mode](docs/images/database-dark.png)
 
@@ -89,7 +90,7 @@ Atuwa doesn't update itself. To update, run the newer installer. If Atuwa is ope
 
 `%APPDATA%\Atuwa`, with daily backups in the `backups` folder inside it. Settings, About shows the exact path. Uninstalling the app leaves this folder in place.
 
-Don't move the folder into OneDrive, Dropbox or Google Drive. Syncing a database while it is open can damage it.
+Don't move the folder into OneDrive, Dropbox or Google Drive. Syncing a database while it is open can damage it. To keep a copy there, use a [backup folder](docs/backup-folder.md).
 
 ## Privacy
 

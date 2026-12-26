@@ -80,6 +80,18 @@ export interface ShellCommands {
   'gdrive.list': () => GDriveCopy[];
   /** Restores a copy by its Drive id (from gdrive.list); every window reloads, like backup.restore. */
   'gdrive.restore': (input: { fileId: string }) => { missingFiles: number };
+
+  // Backup to a folder the person picks: the same copies, encryption and answers, without a network.
+  'folder.status': () => GDriveStatus;
+  /** Asks for a folder with the system dialog and uses it; null when the dialog was cancelled. */
+  'folder.choose': () => GDriveStatus | null;
+  'folder.setPassphrase': (input: { passphrase: string }) => GDriveStatus;
+  'folder.unlock': (input: { passphrase: string }) => GDriveStatus;
+  /** Stops using the folder; the copies in it stay. */
+  'folder.disconnect': () => GDriveStatus;
+  'folder.backupNow': () => { name: string; pruned: number; skippedFiles: number };
+  'folder.list': () => GDriveCopy[];
+  'folder.restore': (input: { fileId: string }) => { missingFiles: number };
 }
 
 export type GDriveKeyState = 'none' | 'needs-set' | 'needs-unlock' | 'ready';
@@ -92,6 +104,8 @@ export interface GDriveStatus {
   clientId: string;
   hasClientSecret: boolean;
   connected: boolean;
+  /** The backup folder in use (folder.status only). */
+  folder: string | null;
   email: string | null;
   keyState: GDriveKeyState;
   /** Automatic upload is on: connected, passphrase set, Google still accepts the sign-in. */
@@ -149,7 +163,7 @@ export interface AppEvents {
   'settings.changed': { key: string; value: unknown };
   /** Rows, values, properties or views of these databases changed: open views reload. */
   'database.changed': { databaseIds: string[] };
-  /** A Google Drive job started or ended, or its state changed: an open Settings asks gdrive.status. */
+  /** A Google Drive or backup folder job started or ended, or its state changed: an open Settings asks gdrive.status. */
   'gdrive.changed': Record<string, never>;
 }
 export type AppEventName = keyof AppEvents;
