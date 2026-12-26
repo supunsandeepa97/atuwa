@@ -151,7 +151,7 @@ function Picker({ pageId, onPick }: { pageId: string; onPick?: (targetPageId: st
               aria-disabled={c.disabled !== null || undefined}
               data-testid="move-to-option"
               data-page-id={c.id ?? ''}
-              onMouseEnter={() => setActive(i)}
+              onMouseMove={() => i !== active && setActive(i)}
               onMouseDown={(e) => e.preventDefault()} // the box keeps the focus, also on a place that cannot be picked
               onClick={() => void pick(c)}
               className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm ${i === active ? 'bg-surface-hover outline-2 -outline-offset-2 outline-accent' : ''} ${

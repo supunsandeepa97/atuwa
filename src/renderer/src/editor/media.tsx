@@ -574,9 +574,10 @@ function PagePicker({ blockId, onPick }: { blockId: string; onPick: (pageId: str
   const [query, setQuery] = useState('');
   const [pages, setPages] = useState<{ id: string; title: string; iconEmoji: string | null }[]>([]);
   const [active, setActive] = useState(0);
-  // the words the list answers: Enter pressed before the answer waits for it
+  // The words the list answers. Enter pressed before the answer to the words in the box waits for it;
+  // the words are read from the box itself, which is ahead of what was last drawn.
   const answered = useRef<string | null>(null);
-  const enterWaits = useRef(false);
+  const enterFor = useRef<string | null>(null);
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -584,14 +585,14 @@ function PagePicker({ blockId, onPick }: { blockId: string; onPick: (pageId: str
   }, [blockId]);
   useEffect(() => {
     let live = true;
-    enterWaits.current = false;
     void call('page.suggest', { text: query, limit: 8 }).then((list) => {
       if (!live) return;
       answered.current = query;
       setActive(0);
       setPages(list.map((p) => ({ id: p.id, title: p.title, iconEmoji: p.iconEmoji })));
-      if (enterWaits.current && list[0]) onPick(list[0].id);
-      enterWaits.current = false;
+      const wanted = enterFor.current === query;
+      enterFor.current = null;
+      if (wanted && list[0]) onPick(list[0].id);
     }).catch(() => undefined);
     return () => {
       live = false;
@@ -620,7 +621,8 @@ function PagePicker({ blockId, onPick }: { blockId: string; onPick: (pageId: str
           } else if (e.key === 'Enter') {
             e.preventDefault();
             const hit = pages[active];
-            if (answered.current !== query) enterWaits.current = true;
+            const words = e.currentTarget.value;
+            if (answered.current !== words) enterFor.current = words;
             else if (hit) onPick(hit.id);
           }
         }}

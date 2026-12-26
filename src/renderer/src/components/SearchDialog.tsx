@@ -103,8 +103,10 @@ function SearchPanel() {
   // What the list on screen answers. Enter pressed before the answer to the words in the box is there
   // waits for it: it used to open the first hit of the words typed before.
   const answered = useRef<string | null>(null);
-  const enterWaits = useRef(false);
-  const asked = JSON.stringify([text.trim(), titleOnly, inPage, edited, sort]);
+  // The words are read from the box itself, which is ahead of what was last drawn.
+  const enterFor = useRef<string | null>(null);
+  const askedWith = (words: string): string => JSON.stringify([words.trim(), titleOnly, inPage, edited, sort]);
+  const asked = askedWith(text);
   const listId = useId();
   const optionId = (i: number) => `${listId}-opt-${i}`;
 
@@ -119,7 +121,6 @@ function SearchPanel() {
   useEffect(() => {
     const query = text.trim();
     const mine = ++seq.current;
-    enterWaits.current = false;
     const run = async () => {
       let found: Hit[] = [];
       try {
@@ -155,8 +156,9 @@ function SearchPanel() {
         setActive(0);
         setError(null);
         const first = found[0];
-        if (enterWaits.current && first) open(first);
-        enterWaits.current = false;
+        const wanted = enterFor.current === asked;
+        enterFor.current = null;
+        if (wanted && first) open(first);
       } catch (err) {
         if (mine === seq.current) setError(messageOf(err));
       }
@@ -183,8 +185,9 @@ function SearchPanel() {
       setActive((i) => (i + step) % hits.length);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (answered.current !== asked) {
-        enterWaits.current = true;
+      const now = askedWith(e.currentTarget.value);
+      if (answered.current !== now) {
+        enterFor.current = now;
         return;
       }
       const hit = hits[active];

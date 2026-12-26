@@ -120,7 +120,7 @@ export function EmojiPicker({ anchor, onPick, onRemove, onClose }: EmojiPickerPr
                     aria-selected={i === active}
                     data-testid="emoji-cell"
                     tabIndex={-1}
-                    onMouseEnter={() => setActive(i)}
+                    onMouseMove={() => i !== active && setActive(i)}
                     onClick={() => onPick(emoji)}
                     className={`flex h-9 w-9 items-center justify-center rounded-md text-xl hover:bg-surface-hover ${i === active ? 'bg-selected outline-2 -outline-offset-2 outline-accent' : ''}`}
                   >

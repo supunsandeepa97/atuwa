@@ -664,7 +664,7 @@ function OptionPicker({
             aria-selected={r.kind === 'option' && picked.includes(r.option.id)}
             data-testid={r.kind === 'option' ? 'option-row' : 'option-create'}
             className={`flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 ${i === activeIndex ? 'bg-surface-hover' : ''}`}
-            onMouseEnter={() => setActive(i)}
+            onMouseMove={() => i !== activeIndex && setActive(i)}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => void run(i)}
           >

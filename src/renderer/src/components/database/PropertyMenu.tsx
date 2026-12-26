@@ -102,7 +102,7 @@ function TypeList({ current, onPick, testId, focusNow = false }: { current?: Pro
             data-testid="type-option"
             data-type={ty}
             className={`flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 ${i === idx ? 'bg-surface-hover' : ''}`}
-            onMouseEnter={() => {
+            onMouseMove={() => {
               moved.current = false;
               setActive(i);
             }}
