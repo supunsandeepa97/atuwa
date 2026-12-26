@@ -1,7 +1,7 @@
 // Databases with care: nothing lost without a question, every action by keyboard, refusals are shown.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { closeApp, freshDataDir, launch } from './launch.ts';
+import { closeApp, freshDataDir, launch, test } from './launch.ts';
 import { newPage, readDb } from './helpers.ts';
 
 const cell = (page: Page, rowId: string, propertyId: string): Locator => page.locator(`[data-testid="db-cell"][data-row-id="${rowId}"][data-prop-id="${propertyId}"]`);

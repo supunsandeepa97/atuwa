@@ -1,7 +1,7 @@
 // Bug hunt (30 Nov 2026): one regression test per defect fixed.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { closeApp, freshDataDir, launch } from './launch.ts';
+import { closeApp, freshDataDir, launch, test } from './launch.ts';
 import { caretAtEnd, newPage, readDb, saved, slash } from './helpers.ts';
 
 async function make(page: Page, title: string, parentId: string | null = null): Promise<string> {

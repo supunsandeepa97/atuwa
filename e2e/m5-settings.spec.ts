@@ -1,11 +1,11 @@
 // Milestone M5: the settings window (colour scheme, reading text size, window zoom, start-up,
 // search index, About) and backups with restore. Built app, throwaway data folder per test.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { APP_DIR, closeApp, freshDataDir, launch, SHOTS_DIR } from './launch.ts';
+import { APP_DIR, closeApp, freshDataDir, launch, SHOTS_DIR, test } from './launch.ts';
 import { newPage, saved } from './helpers.ts';
 
 mkdirSync(SHOTS_DIR, { recursive: true });

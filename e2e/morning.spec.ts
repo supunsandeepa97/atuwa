@@ -1,10 +1,10 @@
 // Acceptance walk: a first morning with the app, end to end, across features. After every step
 // a unique word is typed; at the end every word must be on disk exactly once, in the right page.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeApp, freshDataDir, launch, SHOTS_DIR } from './launch.ts';
+import { closeApp, freshDataDir, launch, SHOTS_DIR, test } from './launch.ts';
 import { editorBlocks, newPage, readDb, saved } from './helpers.ts';
 
 mkdirSync(SHOTS_DIR, { recursive: true });

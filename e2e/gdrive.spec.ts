@@ -3,7 +3,7 @@
 // NOTESAPP_GDRIVE_TEST_SERVER, which the packaged app ignores. Temp data folders only.
 // After each dialog step a marker word is typed into a page and checked in notes.db on disk
 // (the phase 1 lesson: keys going nowhere after a dialog).
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
@@ -18,7 +18,7 @@ import { startFakeDrive } from '../src/main/gdrive/fakeDrive.ts';
 import type { FakeDrive } from '../src/main/gdrive/fakeDrive.ts';
 import { createGDrive } from '../src/main/gdrive/sync.ts';
 import { testEndpoints } from '../src/main/gdrive/endpoints.ts';
-import { closeApp, freshDataDir, launch, SHOTS_DIR } from './launch.ts';
+import { closeApp, freshDataDir, launch, SHOTS_DIR, test } from './launch.ts';
 import { newPage, readDb, saved } from './helpers.ts';
 
 mkdirSync(SHOTS_DIR, { recursive: true });

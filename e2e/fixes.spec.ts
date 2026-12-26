@@ -1,10 +1,10 @@
 // Known problems that used to be listed as "not fixed", each fixed and held here.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { newPage, readDb, saved, slash } from './helpers.ts';
-import { APP_DIR, closeApp, freshDataDir, launch } from './launch.ts';
+import { APP_DIR, closeApp, freshDataDir, launch, test } from './launch.ts';
 
 const row = (page: Page, id: string): Locator => page.locator(`[data-testid="tree-row"][data-page-id="${id}"]`);
 const bodyText = (dataDir: string, pageId: string): string[] =>
@@ -270,13 +270,19 @@ test('sidebar: a page dropped quickly on its own sub-page is refused every time,
   await expect(row(page, c)).toBeVisible();
   await drop(b, a, 0.1);
   await expect.poll(() => readDb<{ title: string }>(dataDir, 'select title from pages where parent_id is null order by position').map((p) => p.title)).toEqual(['Two', 'One']);
+  // the list on screen follows a moment later; the next drag aims at what is drawn
+  const drawn = (): Promise<(string | null)[]> => page.getByTestId('tree-row').evaluateAll((l) => l.map((x) => x.getAttribute('data-page-id')));
+  await expect.poll(drawn).toEqual([b, a, c]);
+  await page.waitForTimeout(300);
   for (let i = 0; i < 6; i += 1) {
     await drop(a, c, 0.5);
     await expect(page.getByTestId('sidebar').getByRole('alert')).toHaveText('A page cannot go inside itself.');
     expect(parentOf(dataDir, a)).toBe(null);
     // a good drop in between clears the message
     await drop(b, a, 0.9);
+    await page.waitForTimeout(300);
     await drop(b, a, 0.1);
+    await expect.poll(drawn).toEqual([b, a, c]);
     await page.waitForTimeout(300);
   }
   await closeApp(run);

@@ -2,9 +2,9 @@
 // an inline database, menus, pickers, search, a row page, back, a type change and a restart. After
 // every action a marker word is typed and found ON DISK in the right place, once (keys
 // typed after a menu, a dialog or a click must never go nowhere).
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { closeApp, freshDataDir, launch } from './launch.ts';
+import { closeApp, freshDataDir, launch, test } from './launch.ts';
 import { newPage, readDb } from './helpers.ts';
 
 const bodyText = (dataDir: string, pageId: string): string =>

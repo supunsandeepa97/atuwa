@@ -1,8 +1,8 @@
 // Starts the built app on its own throwaway data folder. No test ever touches
 // Roaming\NotesApp (the real data) or Roaming\NotesApp-dev (the developer's data).
-import { _electron as electron } from '@playwright/test';
+import { _electron as electron, test as base } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,16 +24,46 @@ export interface Running {
   outside: string[];
 }
 
+/** The apps the running test started, for the pictures taken when it fails. */
+const started = new Set<ElectronApplication>();
+
+/** The test function of every spec: when a test fails, a picture and the text of each window are kept. */
+export const test = base.extend<{ evidence: void }>({
+  evidence: [
+    async ({}, use, info) => {
+      started.clear();
+      await use();
+      if (info.status === info.expectedStatus) return;
+      let n = 0;
+      for (const app of started) {
+        const child = app.process();
+        if (child.exitCode !== null) continue;
+        const soon = <T>(job: Promise<T>): Promise<T | null> => Promise.race([job.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 5000))]);
+        for (const page of app.windows()) {
+          n += 1;
+          await soon(page.screenshot({ path: info.outputPath(`window-${n}.png`) }));
+          const text = await soon(page.evaluate(() => `focus: ${document.activeElement?.outerHTML.slice(0, 300)}\n\n${document.body.innerText}`));
+          writeFileSync(info.outputPath(`window-${n}.txt`), text ?? 'the window did not answer');
+        }
+        child.kill(); // a question on screen would keep it, and the next tests, waiting
+      }
+    },
+    { auto: true },
+  ],
+});
+
 /**
  * Starts the app process on a data folder, without waiting for a window. `extraEnv` adds test-only
  * switches (NOTESAPP_GDRIVE_TEST_SERVER: the fake Google of e2e\gdrive.spec.ts).
  */
-export function start(dataDir: string, extraEnv: Record<string, string> = {}): Promise<ElectronApplication> {
+export async function start(dataDir: string, extraEnv: Record<string, string> = {}): Promise<ElectronApplication> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE' && k !== 'NOTESAPP_GDRIVE_TEST_SERVER') env[k] = v;
   Object.assign(env, extraEnv);
   env.NOTESAPP_DATA_DIR = dataDir;
-  return electron.launch({ args: [APP_DIR], cwd: APP_DIR, env });
+  const app = await electron.launch({ args: [APP_DIR], cwd: APP_DIR, env });
+  started.add(app);
+  return app;
 }
 
 export async function launch(dataDir: string = freshDataDir(), extraEnv: Record<string, string> = {}): Promise<Running> {
@@ -51,6 +81,19 @@ export async function launch(dataDir: string = freshDataDir(), extraEnv: Record<
   });
   await page.waitForLoadState('domcontentloaded');
   return { app, page, dataDir, problems, outside };
+}
+
+/** Answers the app's own question boxes from now on; gives back what they asked. */
+export async function answerBoxes(run: Running, button: number): Promise<() => Promise<string[]>> {
+  await run.app.evaluate(({ dialog }, response) => {
+    const asked: string[] = [];
+    (globalThis as { asked?: string[] }).asked = asked;
+    dialog.showMessageBox = (async (_w: unknown, o: { message: string }) => {
+      asked.push(o.message);
+      return { response, checkboxChecked: false };
+    }) as never;
+  }, button);
+  return () => run.app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? []);
 }
 
 /** Closes the window the way a person does (the X button), so the save-before-close path runs. */

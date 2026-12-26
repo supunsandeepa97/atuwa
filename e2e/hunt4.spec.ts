@@ -1,6 +1,6 @@
 // Fourth bug hunt (30 Nov 2026): one regression test per defect fixed.
-import { expect, test } from '@playwright/test';
-import { closeApp, freshDataDir, launch } from './launch.ts';
+import { expect } from '@playwright/test';
+import { closeApp, freshDataDir, launch, test } from './launch.ts';
 import { newPage, readDb, saved } from './helpers.ts';
 
 const texts = (dataDir: string, pageId: string) =>

@@ -1,6 +1,6 @@
 // Makes docs/images/*.png from sample notes. Run by hand: PICTURES=1, or the Pictures workflow.
-import { test, expect } from '@playwright/test';
-import { closeApp, freshDataDir, launch } from './launch.ts';
+import { expect } from '@playwright/test';
+import { closeApp, freshDataDir, launch, test } from './launch.ts';
 import { newPage, slash } from './helpers.ts';
 test('pictures for the README', async () => {
   test.skip(process.env.PICTURES !== '1', 'only made on request');

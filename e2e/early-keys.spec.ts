@@ -1,8 +1,8 @@
 // Keys typed while a page is still loading used to be lost (found while preparing 0.1.0: a word typed
 // straight after opening a search result went missing now and then). Loading is slowed down here so
 // that the keys always arrive before the editor.
-import { expect, test } from '@playwright/test';
-import { closeApp, freshDataDir, launch } from './launch.ts';
+import { expect } from '@playwright/test';
+import { closeApp, freshDataDir, launch, test } from './launch.ts';
 import { newPage, readDb, saved } from './helpers.ts';
 
 for (const how of ['search', 'sidebar'] as const) {

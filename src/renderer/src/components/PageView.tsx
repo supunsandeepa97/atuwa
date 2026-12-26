@@ -218,6 +218,27 @@ function dateItems(query: string): { label: string; date: string }[] {
  * sets it also opens another page, which builds the page view anew.
  */
 let mouseRow: Element | null = null;
+/**
+ * The button last pressed by mouse: Space after it goes to the page (see the key guard). Kept here,
+ * not in the page view, because the click may come before the page is opened (Trash, then Restore).
+ */
+let pointerButton: Element | null = null;
+window.addEventListener(
+  'pointerdown',
+  (e) => {
+    // a click inside a panel says nothing about the button that opened it and gets focus back
+    if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+    pointerButton = e.target instanceof Element ? e.target.closest('button') : null;
+  },
+  true,
+);
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.key.length !== 1 && e.key !== 'Escape') pointerButton = null; // Escape only closes what the click opened
+  },
+  true,
+);
 // Listened for all the time, not only while a page is shown: a row clicked in an empty tab
 // (no page open yet) must count too.
 if (typeof window !== 'undefined') {
@@ -277,6 +298,9 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     initialContent: initial.blocks.length > 0 ? (initial.blocks as NotesPartialBlock[]) : undefined,
     dictionary: blockNoteDictionary() as never,
     dropCursor: multiColumnDropCursor,
+    // of the rules that change text while it is pasted, only the one that makes links stays: the
+    // others read "2 * 3 * 4" as italics and drop the stars
+    _tiptapOptions: { enablePasteRules: ['link'] },
     tables: { headers: true, splitCells: true, cellBackgroundColor: true, cellTextColor: true },
     // pasted and dropped files: stored by the main process, the block keeps the file's id
     uploadFile,
@@ -436,13 +460,6 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   };
   useEffect(() => {
     if (readOnly) return undefined;
-    // the button last pressed by mouse (Space after it goes to the page, see below)
-    let pointerButton: Element | null = null;
-    const onPointer = (e: PointerEvent): void => {
-      // a click inside a panel says nothing about the button that opened it and gets focus back
-      if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
-      pointerButton = e.target instanceof Element ? e.target.closest('button') : null;
-    };
     const onKey = (e: globalThis.KeyboardEvent): void => {
       const active = document.activeElement;
       const nothing = active === null || active === document.body || active === document.documentElement;
@@ -459,7 +476,6 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       // and sent the words into whatever it opened; it now goes to the page too. A button reached by
       // the keyboard (Tab, arrows) still takes Space, as it should.
       const clickedButton = active !== null && active === pointerButton;
-      if (e.key.length !== 1 && e.key !== 'Escape') pointerButton = null; // Escape only closes what the click opened
       // A sidebar row clicked by mouse keeps focus, so the words typed next went nowhere, and
       // Delete would have moved the page just opened to the trash. After a mouse click the typing
       // keys belong to the page. Once an arrow or another non-typing key is used, the keyboard
@@ -505,10 +521,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       }
     };
     window.addEventListener('keydown', onKey, true);
-    window.addEventListener('pointerdown', onPointer, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('pointerdown', onPointer, true);
     };
   }, [editor, readOnly]);
 

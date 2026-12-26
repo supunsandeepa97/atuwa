@@ -1,12 +1,12 @@
 // Milestone M0, end to end, on the BUILT app (strict content security policy, sandboxed
 // window). Every test gets its own throwaway data folder. Screenshots go to e2e/.shots.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { APP_DIR, closeApp, freshDataDir, launch, SHOTS_DIR, start } from './launch.ts';
+import { APP_DIR, closeApp, freshDataDir, launch, SHOTS_DIR, start, test } from './launch.ts';
 
 mkdirSync(SHOTS_DIR, { recursive: true });
 const shot = (name: string): string => join(SHOTS_DIR, name);

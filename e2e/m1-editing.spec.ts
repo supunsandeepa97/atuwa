@@ -1,8 +1,8 @@
 // Milestone M1, end to end: typing shortcuts, formatting, the block menu, nesting, undo and
 // redo, F6, and moving a block to another page. Every result is checked on disk.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { join } from 'node:path';
-import { closeApp, launch, SHOTS_DIR } from './launch.ts';
+import { closeApp, launch, SHOTS_DIR, test } from './launch.ts';
 import { editorBlocks, newPage, openBlockMenu, readDb, saved } from './helpers.ts';
 
 const shot = (name: string): string => join(SHOTS_DIR, name);

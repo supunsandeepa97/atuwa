@@ -1,10 +1,10 @@
 // Milestone M1, end to end on the built app: every new block type is inserted from the slash
 // menu (our own labels), saved, and comes back after a restart.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { caretAtEnd, editorBlocks, newPage, openBlockMenu, readDb, saved, slash } from './helpers.ts';
-import { closeApp, freshDataDir, launch, SHOTS_DIR } from './launch.ts';
+import { closeApp, freshDataDir, launch, SHOTS_DIR, test } from './launch.ts';
 
 mkdirSync(SHOTS_DIR, { recursive: true });
 const shot = (name: string): string => join(SHOTS_DIR, name);

@@ -1,7 +1,7 @@
 // The window's own chrome: the caption strip Windows draws (minimise, maximise, close) must dim with
 // the page while a dialog is open, in both themes; and an empty tab must not show a scrollbar.
-import { expect, test } from '@playwright/test';
-import { closeApp, launch } from './launch.ts';
+import { expect } from '@playwright/test';
+import { closeApp, launch, test } from './launch.ts';
 
 test('caption strip dims with every dialog and comes back; an empty tab has no scrollbar', async () => {
   const run = await launch();

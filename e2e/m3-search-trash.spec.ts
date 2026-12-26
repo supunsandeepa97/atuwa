@@ -1,13 +1,13 @@
 // Milestone M3 (search, links and trash), end to end on the BUILT app. Each feature is driven in
 // the window, then checked on disk and again after a restart where it stores something.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { keysBetween } from '../src/data/order.ts';
 import { uuidv7 } from '../src/data/ids.ts';
-import { closeApp, freshDataDir, launch, SHOTS_DIR } from './launch.ts';
+import { closeApp, freshDataDir, launch, SHOTS_DIR, test } from './launch.ts';
 import { caretAtEnd, newPage, readDb, saved, slash } from './helpers.ts';
 
 mkdirSync(SHOTS_DIR, { recursive: true });

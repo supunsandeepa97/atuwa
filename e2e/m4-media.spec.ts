@@ -6,7 +6,7 @@
 // process for the test (app.evaluate), so nothing opens on the PC and no dialog waits for a click.
 // Paste and drop are sent as synthetic events with a DataTransfer (Playwright cannot paste or drop
 // real files into Electron).
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -14,7 +14,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { editorBlocks, newPage, readDb, saved, slash } from './helpers.ts';
-import { closeApp, freshDataDir, launch, SHOTS_DIR } from './launch.ts';
+import { closeApp, freshDataDir, launch, SHOTS_DIR, test } from './launch.ts';
 
 mkdirSync(SHOTS_DIR, { recursive: true });
 const shot = (name: string): string => join(SHOTS_DIR, name);

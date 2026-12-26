@@ -4,14 +4,14 @@
 //   2. opening the 5,000-block page from another page (3 times, median)
 //   3. typing delay on that page (per key: keydown to the next painted frame after the text changed)
 // Numbers are printed and written to e2e\.results\speed.json. Assertions are only loose sanity limits.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keysBetween } from '../src/data/order.ts';
 import { uuidv7 } from '../src/data/ids.ts';
-import { closeApp, freshDataDir, start } from './launch.ts';
+import { closeApp, freshDataDir, start, test } from './launch.ts';
 import type { Running } from './launch.ts';
 
 const BLOCKS = 5000;

@@ -1,9 +1,9 @@
 // Second bug hunt (30 Nov 2026): one regression test per defect fixed.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { closeApp, freshDataDir, launch } from './launch.ts';
+import { closeApp, freshDataDir, launch, answerBoxes, test } from './launch.ts';
 import { newPage, readDb, saved } from './helpers.ts';
 
 const texts = (dataDir: string, pageId: string) =>
@@ -92,6 +92,7 @@ test('H5 a save refused because the page was locked elsewhere makes the editor r
   await expect(page.locator('.bn-editor')).toHaveAttribute('contenteditable', 'false');
   // the words typed before the refusal stay on screen to be copied
   await expect(page.locator('.bn-editor')).toContainText('First words more');
+  await answerBoxes(run, 1); // "Close anyway"
   await closeApp(run);
 });
 

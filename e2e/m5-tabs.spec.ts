@@ -1,11 +1,11 @@
 // Milestone M5: tabs in the window (keys, own history per tab, restored after a restart, one
 // document for two tabs on one page) and several windows (read-only second window that follows the
 // first; window size and place kept). Built app, throwaway data folder per test.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeApp, freshDataDir, launch, SHOTS_DIR } from './launch.ts';
+import { closeApp, freshDataDir, launch, SHOTS_DIR, test } from './launch.ts';
 import { newPage, readDb, saved } from './helpers.ts';
 
 mkdirSync(SHOTS_DIR, { recursive: true });

@@ -2,9 +2,9 @@
 // rows and the seven D0 property types, a sort, a filter, a second view, a row opened as a page,
 // a restart, and search. After each menu, editor or click, a word is typed and checked ON DISK
 // (phase 1's worst bugs were keys going nowhere after a menu).
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { closeApp, freshDataDir, launch } from './launch.ts';
+import { closeApp, freshDataDir, launch, test } from './launch.ts';
 import { newPage, readDb } from './helpers.ts';
 
 type Prop = { id: string; name: string; type: string; config: string; deleted_at: string | null };
