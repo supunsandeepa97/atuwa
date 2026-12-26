@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">A free, open-source notes app that keeps your pages and databases on your own computer.</p>
+<p align="center">A free, open-source notes app for Windows, Mac and Linux that keeps your pages and databases on your own computer.</p>
 
 ![Atuwa showing a page with a heading and a checklist](docs/images/page-light.png)
 
@@ -16,7 +16,7 @@ Atuwa (ah-TOO-wah) is named after අටුව, the store where a Sri Lankan hou
 - **No telemetry and no AI.** See [Privacy](#privacy) for the few times it uses the network.
 
 > [!IMPORTANT]
-> This is an early release (0.1). It has automated tests, but few people have used it yet. Keep backups of anything you can't afford to lose. Atuwa makes one every day it is open.
+> This is an early release (0.2). It has automated tests, but few people have used it yet. Keep backups of anything you can't afford to lose. Atuwa makes one every day it is open.
 
 ## Install
 
@@ -34,7 +34,7 @@ The files are not signed with a paid Windows or Apple certificate yet, so Window
 
 **Windows.** Check the file with `Get-FileHash .\Atuwa-Setup-<version>.exe`, then run it. If SmartScreen says "Windows protected your PC", choose **More info**, then **Run anyway**. It installs for your user only and doesn't need administrator rights.
 
-**Mac.** Check the file with `shasum -a 256` and its name, open it and drag Atuwa to **Applications**. The first time, macOS says it could not verify Atuwa. Click **Done**, open **System Settings**, **Privacy & Security**, scroll down and click **Open Anyway**. The Mac needs macOS @@MACOS@@ or newer.
+**Mac.** Check the file with `shasum -a 256` and its name, open it and drag Atuwa to **Applications**. The first time, macOS says it could not verify Atuwa. Click **Done**, open **System Settings**, **Privacy & Security**, scroll down and click **Open Anyway**. The Mac needs macOS 13 or newer.
 
 **Linux.** Check the file with `sha256sum` and its name, then install it:
 
