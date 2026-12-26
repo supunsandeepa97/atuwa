@@ -64,7 +64,7 @@ test('a tour in pictures, to look at by eye: light, dark and a 150 % screen', as
     await page.keyboard.type('[] a task'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
     await page.keyboard.type('## Second'); await page.keyboard.press('Enter');
     await slash(page, 'callout', 'Callout'); await page.keyboard.type('Mind the step'); await page.keyboard.press('Enter');
-    await slash(page, 'code', 'Code'); await page.keyboard.type('const a = 1;'); await page.keyboard.press('Control+Enter');
+    await slash(page, 'code', 'Code'); await page.keyboard.type('const a = 1;'); await page.keyboard.press('Shift+Enter');
     await page.keyboard.type('/'); await shot('3-slash'); await page.keyboard.press('Escape'); await page.keyboard.press('Backspace');
     await shot('4-page');
     await page.locator('.bn-editor [data-content-type="checkListItem"]').hover(); await page.locator('.bn-side-menu [draggable="true"]').click(); await shot('5-block-menu'); await page.keyboard.press('Escape');

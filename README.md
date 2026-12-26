@@ -70,6 +70,7 @@ Atuwa doesn't update itself. To update, run the newer installer. If Atuwa is ope
 | `Ctrl+Shift+N` | Quick note |
 | `Ctrl+L` | Copy a link to this page; paste it in another page |
 | `Ctrl+K` | Make a link from the selected words |
+| `Shift+Enter` in a code block | Leave the code block |
 | `F6` | Go between the text and the sidebar |
 | `Ctrl+\` | Hide or show the sidebar |
 | `Ctrl+,` | Settings |

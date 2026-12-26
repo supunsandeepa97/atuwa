@@ -143,7 +143,7 @@ export function Menu({ label, items, anchor, onClose, footer, testId }: MenuProp
               aria-keyshortcuts={it.kind === 'action' ? it.shortcut : undefined}
               onMouseMove={() => i !== active && setActive(i)}
               onClick={() => run(i)}
-              className={`flex h-(--tk-menu-item-height) cursor-pointer items-center gap-2 rounded-md px-2 text-sm outline-none hover:bg-surface-hover focus-visible:bg-surface-hover ${
+              className={`flex h-(--tk-menu-item-height) cursor-pointer items-center gap-2 rounded-md px-2 text-sm outline-none ${
                 i === active ? 'bg-surface-hover' : ''
               } ${disabled ? 'text-disabled' : danger ? 'text-danger' : 'text-fg'}`}
             >

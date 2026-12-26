@@ -152,6 +152,8 @@ function Panel() {
 
   const iconBtn = 'flex h-(--tk-control-sm) w-(--tk-control-sm) shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-hover';
 
+  const left = sidebarCollapsed ? 'var(--tk-space-8)' : `(min(${sidebarWidth}px, 50vw) + var(--tk-space-8))`;
+
   return (
     <div
       ref={panelRef}
@@ -159,8 +161,9 @@ function Panel() {
       aria-label={tr.dialogLabel}
       data-testid="trash-panel"
       onKeyDown={onPanelKey}
-      style={{ left: sidebarCollapsed ? 'var(--tk-space-8)' : `calc(${sidebarWidth}px + var(--tk-space-8))` }}
-      className="fixed bottom-4 z-(--tk-z-popover) flex max-h-(--tk-modal-max-height-pct) w-(--tk-modal-moveto-width) max-w-9/10 flex-col rounded-lg border border-border bg-surface-raised shadow-pop"
+      // never wider than the room right of the sidebar: it ran off a small or scaled window
+      style={{ left: `calc(${left})`, maxWidth: `calc(100vw - ${left} - var(--tk-space-8))` }}
+      className="fixed bottom-4 z-(--tk-z-popover) flex max-h-(--tk-modal-max-height-pct) w-(--tk-modal-moveto-width) flex-col rounded-lg border border-border bg-surface-raised shadow-pop"
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
         <Search size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-faint" />

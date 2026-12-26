@@ -30,7 +30,8 @@ const COLS = 8;
 export interface EmojiPickerProps {
   anchor: HTMLElement;
   onPick: (emoji: string) => void;
-  onRemove: () => void;
+  /** Left out when there is no icon to remove. */
+  onRemove?: () => void;
   onClose: () => void;
 }
 
@@ -98,9 +99,11 @@ export function EmojiPicker({ anchor, onPick, onRemove, onClose }: EmojiPickerPr
           onKeyDown={onGridKey}
           className="h-(--tk-control-sm) min-w-0 flex-1 rounded-md border border-border-input bg-bg px-2 text-sm text-fg placeholder:text-faint"
         />
-        <button type="button" data-testid="emoji-remove" onClick={onRemove} className="h-(--tk-control-sm) rounded-md px-2 text-sm text-muted hover:bg-surface-hover">
-          {e.remove}
-        </button>
+        {onRemove ? (
+          <button type="button" data-testid="emoji-remove" onClick={onRemove} className="h-(--tk-control-sm) rounded-md px-2 text-sm text-muted hover:bg-surface-hover">
+            {e.remove}
+          </button>
+        ) : null}
       </div>
       {list.length === 0 ? (
         <p className="px-1 py-2 text-sm text-faint">{e.none}</p>

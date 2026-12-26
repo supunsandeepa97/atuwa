@@ -1431,10 +1431,14 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
               setPicker(null);
               void update({ iconEmoji: emoji });
             }}
-            onRemove={() => {
-              setPicker(null);
-              void update({ iconEmoji: null });
-            }}
+            {...(page.iconEmoji !== null
+              ? {
+                  onRemove: () => {
+                    setPicker(null);
+                    void update({ iconEmoji: null });
+                  },
+                }
+              : {})}
           />
         ) : null}
         <h1 className="mb-2 mt-4">

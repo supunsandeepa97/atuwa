@@ -155,11 +155,11 @@ test('a table grows and shrinks from its handles and keeps its words', async () 
     await expect(handles.first()).toBeVisible();
     const boxes = await handles.evaluateAll((l) => l.map((el) => el.getBoundingClientRect().left));
     await handles.nth(boxes.indexOf(Math.min(...boxes))).click();
-    await page.locator('.bn-table-handle-menu .bn-menu-item', { hasText: item }).click();
+    await page.getByRole('menuitem', { name: item }).click();
   };
-  await row('below');
+  await row('Insert row below');
   await expect(table.locator('tr')).toHaveCount(3);
-  await row('Delete');
+  await row('Remove row');
   await expect(table.locator('tr')).toHaveCount(2);
   await page.keyboard.press('Control+z');
   await expect(table.locator('tr')).toHaveCount(3);
@@ -183,8 +183,9 @@ test('on a 125 % and a 150 % screen nothing is cut off at the smallest window', 
     expect(await page.evaluate(() => window.devicePixelRatio)).toBe(Number(scale));
     const wide = (): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(await wide()).toBeLessThanOrEqual(0);
-    for (const open of ['Control+p', 'Control+,']) {
-      await page.keyboard.press(open);
+    for (const open of ['Control+p', 'Control+,', 'trash']) {
+      if (open === 'trash') await page.getByTestId('open-trash').click();
+      else await page.keyboard.press(open);
       const box = page.getByRole('dialog').first();
       await expect(box).toBeVisible();
       const inside = await box.evaluate((el) => {

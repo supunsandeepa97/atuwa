@@ -474,7 +474,8 @@ export function Sidebar() {
       aria-label={s.landmark}
       data-testid="sidebar"
       className="relative flex h-full shrink-0 flex-col border-r border-border bg-surface p-2"
-      style={{ width: sidebarWidth }}
+      // at a high zoom the page keeps at least half of the window
+      style={{ width: sidebarWidth, maxWidth: '50vw' }}
     >
       <ul className="shrink-0">
         <li>
