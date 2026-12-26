@@ -20,10 +20,10 @@ import { markFreshPicker, uploadFile } from '../editor/media.tsx';
 import { call, isCommandError, onEvent } from '../lib/bridge.ts';
 import { t } from '../strings/index.ts';
 import { blockNoteDictionary } from '../strings/editor.ts';
-import { clearJump, forgetCreatedPage, getAppState, onBeforeLeavePage, openCreatedPage, openMoveTo, openPage, peekCreatedPage, rememberTitle, saveOpenPage, setPageNotice, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
+import { clearJump, forgetCreatedPage, getAppState, onBeforeLeavePage, openCreatedPage, openMoveTo, openPage, peekCreatedPage, rememberTitle, mayLeavePage, saveOpenPage, setPageNotice, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
 import { copyPageLink, deleteForever, duplicatePage, restoreFromTrash, toggleFavourite, trashPage } from '../lib/pageActions.ts';
 import { paint } from '../lib/textFind.ts';
-import { needsLineSplit, splitLines } from '../lib/plainPaste.ts';
+import { isBareAddress, listAsMarkdown, pasteKind, splitLines } from '../lib/plainPaste.ts';
 import { Backlinks } from './Backlinks.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { FindBar } from './FindBar.tsx';
@@ -77,7 +77,8 @@ export function PageView({ pageId }: { pageId: string }) {
       .catch(() => false);
   /** Loads the page again and draws it from scratch (after lock or unlock: the editor's mode changes). */
   const reload = async (): Promise<void> => {
-    await saveOpenPage();
+    // drawing the page again would drop text that could not be saved: it stays, with its message
+    if (!(await saveOpenPage())) return;
     try {
       const [isForeign, loaded] = await Promise.all([claim(), call('page.get', { pageId })]);
       setForeign(isForeign);
@@ -113,6 +114,8 @@ export function PageView({ pageId }: { pageId: string }) {
       });
     return () => {
       alive = false;
+      // another window that shows this page may write it from now on
+      void call('page.release', { pageId }).catch(() => undefined);
     };
   }, [pageId]);
 
@@ -277,25 +280,35 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     tables: { headers: true, splitCells: true, cellBackgroundColor: true, cellTextColor: true },
     // pasted and dropped files: stored by the main process, the block keeps the file's id
     uploadFile,
-    // plain text with line breaks: one block per line (see lib/plainPaste.ts)
+    // plain text: one block per line and every character kept (see lib/plainPaste.ts)
     pasteHandler: ({ event, editor: ed, defaultPasteHandler }) => {
       const data = event.clipboardData;
       const types = data ? [...data.types] : [];
       if (data && types.includes('text/plain') && !types.includes('text/html') && !types.includes('Files') && !types.includes('blocknote/html') && !types.includes('vscode-editor-data')) {
         const text = data.getData('text/plain');
-        const inCode = ed.getTextCursorPosition().block.type === 'codeBlock';
-        if (!inCode && needsLineSplit(text)) {
+        const at = ed.getTextCursorPosition().block.type;
+        if (at !== 'codeBlock' && !isBareAddress(text)) {
           event.preventDefault();
-          ed.pasteMarkdown(splitLines(text));
+          const kind = pasteKind(text);
+          // a table cell holds lines, not blocks
+          if (at === 'table') ed.insertInlineContent(text.replace(/\r\n?/g, '\n').trimEnd(), { updateSelection: true });
+          else if (kind === 'markdown') ed.pasteMarkdown(splitLines(text));
+          else if (kind === 'list') ed.pasteMarkdown(listAsMarkdown(text));
+          else ed.pasteText(text);
           return true;
         }
       }
-      return defaultPasteHandler();
+      // the formatting of a web page wins over how its plain text happens to look
+      return defaultPasteHandler({ prioritizeMarkdownOverHTML: false });
     },
   });
 
   const [status, setStatus] = useState<SaveStatus>('saved');
-  const [failure, setFailure] = useState<string | null>(null);
+  const [saveFailure, setSaveFailure] = useState<string | null>(null);
+  const [titleFailure, setTitleFailure] = useState<string | null>(null);
+  const failure = saveFailure ?? titleFailure;
+  /** Something other than saving went wrong (a cover, a move, a duplicate). Stays until dismissed. */
+  const [actionError, setActionError] = useState<string | null>(null);
   // a save refused because the page was locked elsewhere: stop taking typing, say why (second hunt)
   const [lockedOut, setLockedOut] = useState(false);
   const lastSaveCode = useRef<string | null>(null);
@@ -306,22 +319,25 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   const titleMaxTimer = useRef<number | null>(null);
   const titleSaved = useRef(page.title);
   const titleNow = useRef(page.title);
-  const titleChain = useRef<Promise<void>>(Promise.resolve());
+  const titleChain = useRef<Promise<boolean>>(Promise.resolve(true));
 
   // ----- title: saved a moment after typing stops, and before the page is left -----
-  const flushTitle = (): Promise<void> => {
+  const flushTitle = (): Promise<boolean> => {
     if (titleTimer.current !== null) window.clearTimeout(titleTimer.current);
     if (titleMaxTimer.current !== null) window.clearTimeout(titleMaxTimer.current);
     titleTimer.current = null;
     titleMaxTimer.current = null;
     titleChain.current = titleChain.current.then(async () => {
       const wanted = titleNow.current;
-      if (wanted === titleSaved.current) return;
+      if (wanted === titleSaved.current) return true;
       try {
         await call('page.update', { pageId: page.id, title: wanted });
         titleSaved.current = wanted;
+        setTitleFailure(null);
+        return true;
       } catch (err) {
-        setFailure(err instanceof Error ? err.message : String(err));
+        setTitleFailure(err instanceof Error ? err.message : String(err));
+        return false;
       }
     });
     return titleChain.current;
@@ -623,7 +639,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       onStatus: (next, message) => {
         if (!mounted) return;
         setStatus(next);
-        setFailure(next === 'failed' ? (message ?? t.editor.frame.saveFailedFallback) : null);
+        setSaveFailure(next === 'failed' ? (message ?? t.editor.frame.saveFailedFallback) : null);
         if (next === 'failed' && lastSaveCode.current === 'locked') setLockedOut(true);
       },
       setTimer: (fn, ms) => window.setTimeout(fn, ms),
@@ -655,8 +671,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     const onBlur = (): void => void autosave.flush();
     window.addEventListener('blur', onBlur);
     const offLeave = onBeforeLeavePage(async () => {
-      await flushTitleRef.current();
-      await autosave.flush();
+      const titleOk = await flushTitleRef.current();
+      return (await autosave.flush()) && titleOk;
     });
 
     return () => {
@@ -741,7 +757,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     try {
       await call('database.create', { parentId: page.id, inline: true, afterBlockId: after, names: { title: t.db.defaults.title, tags: t.db.defaults.tags, view: t.db.defaults.view } });
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -755,23 +771,23 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     } catch {
       after = null;
     }
-    await saveOpenPage();
+    if (!(await mayLeavePage())) return;
     try {
       const made = await call('page.create', { parentId: page.id, afterBlockId: after });
       await openCreatedPage(made.page);
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
 
   const moveToPage = async (blockIds: string[], targetPageId: string): Promise<void> => {
     const autosave = autosaveRef.current;
     if (!autosave || blockIds.length === 0) return;
-    await autosave.flush();
+    if (!(await autosave.flush())) return; // the message about saving is on screen
     try {
       await call('blocks.moveToPage', { blockIds, targetPageId });
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : t.editor.blockMenu.moveFailed);
+      setActionError(err instanceof Error ? err.message : t.editor.blockMenu.moveFailed);
       return;
     }
     // take the moved blocks out of this editor now (the page.changed event may come later)
@@ -826,7 +842,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       const res = await call('page.update', { pageId: page.id, ...fields });
       setPage(res.page);
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
   const [picker, setPicker] = useState<HTMLElement | null>(null);
@@ -856,7 +872,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       const file = await call('file.pickImage');
       if (file) await update({ coverFileId: file.id });
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
   const setFavourite = async (on: boolean): Promise<void> => {
@@ -864,16 +880,18 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       await toggleFavourite(page.id, on);
       setPage((p) => ({ ...p, isFavourite: on }));
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
   const setLocked = async (on: boolean): Promise<void> => {
-    await saveOpenPage();
+    // Locking needs the text saved first. Unlocking comes before the save: a page locked from
+    // another window refuses the save until it is unlocked.
+    if (on && !(await saveOpenPage())) return;
     try {
       await call('page.update', { pageId: page.id, isLocked: on });
       await reload();
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -933,12 +951,11 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   /** The "Database" starter: this empty page becomes a full-page database (database.create fromPageId). */
   const startDatabase = async (): Promise<void> => {
     try {
-      await flushTitleRef.current();
-      await autosaveRef.current?.flush();
+      if (!(await saveOpenPage())) return;
       await call('database.create', { parentId: null, inline: false, fromPageId: page.id, names: { title: t.db.defaults.title, tags: t.db.defaults.tags, view: t.db.defaults.view } });
       await reload();
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -950,21 +967,26 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   // ----- in the trash: Restore and Delete for good (the page is read-only meanwhile) -----
   const [confirmDelete, setConfirmDelete] = useState(false);
   const trashRoot = loaded.page.trashedRootId ?? loaded.page.id;
+  // This page went to the trash because a page above it did. Restore brings back that page and all
+  // of it, so the button names it; deleting for good is only offered on the page that was trashed.
+  const withParent = trashRoot !== page.id;
+  const rootLabel = usePageLabel(trashRoot);
+  const rootName = rootLabel === undefined || rootLabel.title === '' ? UNTITLED : rootLabel.title;
   const restoreThis = async (): Promise<void> => {
     try {
       const top = await restoreFromTrash(trashRoot);
       if (top && trashRoot === page.id) setPageNotice({ pageId: page.id, text: t.shell.banner.restoredTop });
       await reload();
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
   const deleteThis = async (): Promise<void> => {
     setConfirmDelete(false);
     try {
-      await deleteForever(trashRoot);
+      await deleteForever(page.id);
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err));
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
   const { pageNotice, jump, searchOpen, trashOpen } = useAppState();
@@ -1113,7 +1135,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   const pageMenuItems = (): MenuItem[] => [
     { kind: 'action', id: 'favourite', label: page.isFavourite ? pm.favouriteOff : pm.favouriteOn, onRun: () => void setFavourite(!page.isFavourite) },
     { kind: 'action', id: 'copyLink', label: pm.copyLink, shortcut: pm.copyLinkShortcut, onRun: () => void copyPageLink(page.id) },
-    { kind: 'action', id: 'duplicate', label: pm.duplicate, onRun: () => void duplicatePage(page.id).catch((err: unknown) => setFailure(err instanceof Error ? err.message : String(err))) },
+    { kind: 'action', id: 'duplicate', label: pm.duplicate, onRun: () => void duplicatePage(page.id).catch((err: unknown) => setActionError(err instanceof Error ? err.message : String(err))) },
     { kind: 'action', id: 'moveTo', label: pm.moveTo, onRun: () => openMoveTo(page.id) },
     { kind: 'separator' },
     { kind: 'label', label: pm.styleGroup },
@@ -1216,7 +1238,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
       {page.trashedAt !== null ? (
         <div role="status" data-testid="trash-banner" className="flex min-h-(--tk-control-lg) w-full shrink-0 items-center gap-2 bg-danger-soft px-4 py-1 text-sm text-fg">
           <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-danger" />
-          <span className="flex-1">{t.shell.banner.inTrash}</span>
+          <span className="flex-1">{withParent ? t.shell.banner.inTrashWith(rootName) : t.shell.banner.inTrash}</span>
           <button
             type="button"
             data-testid="banner-restore"
@@ -1224,16 +1246,18 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
             onClick={() => void restoreThis()}
           >
             <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
-            {t.shell.banner.restore}
+            {withParent ? t.shell.banner.restoreParent(rootName) : t.shell.banner.restore}
           </button>
-          <button
-            type="button"
-            data-testid="banner-delete"
-            className="flex h-(--tk-control-sm) items-center rounded-md bg-danger px-2 text-sm text-on-danger hover:bg-danger-hover"
-            onClick={() => setConfirmDelete(true)}
-          >
-            {t.shell.banner.deleteForever}
-          </button>
+          {withParent ? null : (
+            <button
+              type="button"
+              data-testid="banner-delete"
+              className="flex h-(--tk-control-sm) items-center rounded-md bg-danger px-2 text-sm text-on-danger hover:bg-danger-hover"
+              onClick={() => setConfirmDelete(true)}
+            >
+              {t.shell.banner.deleteForever}
+            </button>
+          )}
         </div>
       ) : null}
       {notice !== null ? (
@@ -1282,6 +1306,18 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
           </div>
           <button type="button" className="h-(--tk-control-sm) shrink-0 rounded-md border border-border-input bg-bg px-2 text-sm hover:bg-surface-hover" onClick={() => void copyMyChanges()}>
             {copied ? t.editor.frame.copied : t.editor.frame.copyMine}
+          </button>
+        </div>
+      ) : null}
+
+      {actionError !== null ? (
+        <div role="alert" data-testid="action-error" className="mx-auto mb-2 flex w-full max-w-(--tk-content-width) items-start gap-2 rounded-md border border-danger bg-danger-soft px-3 py-2 text-sm text-fg">
+          <AlertTriangle size={16} strokeWidth={1.75} aria-hidden="true" className="mt-0.5 shrink-0 text-danger" />
+          <p className="min-w-0 flex-1">
+            <span className="font-semibold">{t.editor.frame.actionFailed}.</span> {actionError}
+          </p>
+          <button type="button" aria-label={t.editor.frame.dismiss} title={t.editor.frame.dismiss} className="flex h-(--tk-control-sm) w-(--tk-control-sm) shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-hover" onClick={() => setActionError(null)}>
+            <X size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       ) : null}

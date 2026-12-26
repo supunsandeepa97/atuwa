@@ -67,9 +67,18 @@ function Panel() {
       if (target instanceof Element && target.closest('[data-testid="open-trash"]')) return;
       setTrashOpen(false);
     };
+    // Escape closes the panel wherever the focus went (a restored row takes it along when it goes)
+    const onKey = (e: globalThis.KeyboardEvent): void => {
+      if (e.key !== 'Escape' || confirmOpen.current || panelRef.current?.contains(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setTrashOpen(false);
+    };
     window.addEventListener('mousedown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
       if (before?.isConnected) before.focus();
     };
   }, []);

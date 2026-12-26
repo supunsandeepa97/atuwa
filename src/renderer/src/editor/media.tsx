@@ -10,7 +10,7 @@ import { FILE_SCHEME } from '../../../shared/api.ts';
 import type { BookmarkPreview } from '../../../shared/api.ts';
 import type { FileRow } from '../../../data/types.ts';
 import { call } from '../lib/bridge.ts';
-import { openPage, UNTITLED, usePageLabel } from '../state/app.ts';
+import { openPage, UNTITLED, useCommitBeforeLeave, usePageLabel } from '../state/app.ts';
 import { t } from '../strings/index.ts';
 import { WindowDim } from '../lib/windowDim.tsx';
 
@@ -96,6 +96,10 @@ function EmptyFileBlock({ kind, editable, onPick }: { kind: FileKind; editable: 
 function Caption({ value, editable, onChange }: { value: string; editable: boolean; onChange: (caption: string) => void }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
+  const commit = (): void => {
+    if (editable && draft !== value) onChange(draft);
+  };
+  useCommitBeforeLeave(commit);
   if (!editable && value === '') return null;
   return (
     <input
@@ -111,9 +115,7 @@ function Caption({ value, editable, onChange }: { value: string; editable: boole
         stop(e);
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
       }}
-      onBlur={() => {
-        if (draft !== value) onChange(draft);
-      }}
+      onBlur={commit}
     />
   );
 }
@@ -240,6 +242,7 @@ function AltInput({ value, onDone }: { value: string; onDone: (alt: string) => v
   const [draft, setDraft] = useState(value);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => ref.current?.focus(), []);
+  useCommitBeforeLeave(() => onDone(draft));
   return (
     <input
       ref={ref}

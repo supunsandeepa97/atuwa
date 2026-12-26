@@ -18,7 +18,7 @@ const bridge: NotesBridge = {
       ipcRenderer.removeListener(channel, listener);
     };
   },
-  flushed: (saved) => ipcRenderer.send(IPC_FLUSHED, saved === true),
+  flushed: (round, saved) => ipcRenderer.send(IPC_FLUSHED, round, saved === true),
 };
 
 contextBridge.exposeInMainWorld('notes', bridge);

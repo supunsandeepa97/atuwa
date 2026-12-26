@@ -50,5 +50,10 @@ export async function openBlockMenu(page: Page, text: string): Promise<void> {
   const grip = page.locator('.bn-side-menu [draggable="true"]');
   await expect(grip).toBeVisible();
   await grip.click();
-  await expect(page.locator('.bn-drag-handle-menu')).toBeVisible();
+  try {
+    await expect(page.locator('.bn-drag-handle-menu')).toBeVisible();
+  } catch (err) {
+    await page.screenshot({ path: `e2e/.results/block-menu-${Date.now()}.png` });
+    throw err;
+  }
 }

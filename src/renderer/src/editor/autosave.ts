@@ -123,11 +123,11 @@ export class Autosave {
     }
   }
 
-  /** Saves now (tab switch, window blur, before quit). Resolves when this save has finished. */
-  flush(): Promise<void> {
+  /** Saves now (tab switch, window blur, before quit). Resolves when done: false when it could not save. */
+  flush(): Promise<boolean> {
     this.clearTimers();
     this.chain = this.chain.then(() => this.saveOnce()).catch((err: unknown) => this.fail(err));
-    return this.chain;
+    return this.chain.then(() => this.status !== 'failed');
   }
 
   /** The main process says this page changed outside this editor. */

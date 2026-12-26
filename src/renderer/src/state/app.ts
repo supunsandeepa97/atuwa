@@ -1,6 +1,6 @@
 // The window's small shared state: which page is open, whether the search window is open,
 // and a cache of page titles for the things that show a page by id (sub-page blocks, mentions).
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Page } from '../../../data/types.ts';
 import { call, isCommandError, onEvent } from '../lib/bridge.ts';
 import { t } from '../strings/index.ts';
@@ -35,6 +35,8 @@ export interface AppState {
   /** This window's id in the stored session (null until the main process answered). */
   windowId: string | null;
   settingsOpen: boolean;
+  /** Set while "Leave and lose changes?" is on screen; called with the answer. */
+  leaveAsk: ((leave: boolean) => void) | null;
 }
 
 export interface Tab {
@@ -67,6 +69,7 @@ let state: AppState = {
   activeTab: 'tab-1',
   windowId: null,
   settingsOpen: false,
+  leaveAsk: null,
 };
 const listeners = new Set<() => void>();
 
@@ -99,24 +102,67 @@ export function getAppState(): AppState {
   return state;
 }
 
-/** Hooks that must finish before the open page changes (the editor saves here). */
-const beforeLeave = new Set<() => Promise<void>>();
-export function onBeforeLeavePage(fn: () => Promise<void>): () => void {
-  beforeLeave.add(fn);
-  return () => beforeLeave.delete(fn);
+/**
+ * What must happen before the open page changes, in this order:
+ *   draft  text still in a small box (a caption, a formula, a database cell) goes to where it belongs
+ *   save   the editor and the title are written to disk
+ * A hook answers false (or throws) when something could not be saved.
+ */
+type LeaveHook = () => unknown;
+const beforeLeave: Record<'draft' | 'save', Set<LeaveHook>> = { draft: new Set(), save: new Set() };
+export function onBeforeLeavePage(fn: LeaveHook, phase: 'draft' | 'save' = 'save'): () => void {
+  beforeLeave[phase].add(fn);
+  return () => beforeLeave[phase].delete(fn);
 }
 
-/** Saves whatever the open page still holds unsaved (page switch, window close). Never throws. */
-export async function saveOpenPage(): Promise<void> {
-  await Promise.all([...beforeLeave].map((fn) => fn().catch(() => undefined)));
+/** Keeps a small box's text safe: `commit` runs before the page is left or the window closes. */
+export function useCommitBeforeLeave(commit: LeaveHook): void {
+  const ref = useRef(commit);
+  ref.current = commit;
+  useEffect(() => onBeforeLeavePage(() => ref.current(), 'draft'), []);
+}
+
+async function runHooks(hooks: Set<LeaveHook>): Promise<boolean> {
+  const answers = await Promise.all(
+    [...hooks].map(async (fn) => {
+      try {
+        return (await fn()) !== false;
+      } catch {
+        return false;
+      }
+    }),
+  );
+  return answers.every(Boolean);
+}
+
+/** Saves whatever the open page still holds unsaved. False when something could not be saved. Never throws. */
+export async function saveOpenPage(): Promise<boolean> {
+  const drafts = await runHooks(beforeLeave.draft);
+  const saves = await runHooks(beforeLeave.save);
+  return drafts && saves;
+}
+
+/** Saves, and asks when that failed. True when the page may be left. */
+export async function mayLeavePage(): Promise<boolean> {
+  if (await saveOpenPage()) return true;
+  if (state.leaveAsk !== null) return false; // the question is on screen already
+  return new Promise((resolve) => {
+    set({
+      leaveAsk: (leave) => {
+        set({ leaveAsk: null });
+        resolve(leave);
+      },
+    });
+  });
 }
 
 function here(): string | null {
   return state.home ? HOME : state.pageId;
 }
 
-async function go(place: string | null, history: { back: string[]; forward: string[] }): Promise<void> {
-  await saveOpenPage();
+/** `agreed`: the page was saved, or the person already said to leave it. */
+async function go(place: string | null, history: { back: string[]; forward: string[] }, agreed = false): Promise<void> {
+  if (!agreed && !(await mayLeavePage())) return;
   if (place === HOME) set({ home: true, pageId: null, searchOpen: false, trashOpen: false, ...history });
   else set({ home: false, pageId: place, searchOpen: false, trashOpen: false, ...history });
 }
@@ -134,13 +180,13 @@ export function reopenAfterRestore(restored: string): void {
   if (state.pageId === null && !state.home) set({ pageId: was.open });
 }
 
-export async function openPage(pageId: string | null): Promise<void> {
+export async function openPage(pageId: string | null, agreed = false): Promise<void> {
   if (pageId === state.pageId && !state.home) {
     set({ searchOpen: false, trashOpen: false });
     return;
   }
   const cur = here();
-  await go(pageId, { back: cur === null ? state.back : [...state.back, cur].slice(-100), forward: [] });
+  await go(pageId, { back: cur === null ? state.back : [...state.back, cur].slice(-100), forward: [] }, agreed);
 }
 
 export async function openHome(): Promise<void> {
@@ -224,9 +270,10 @@ export function forgetCreatedPage(pageId: string): void {
   created.delete(pageId);
 }
 
+/** Opens a page just made. Call mayLeavePage() before making it: this does not ask again. */
 export async function openCreatedPage(page: Page): Promise<void> {
   created.set(page.id, page);
-  await openPage(page.id);
+  await openPage(page.id, true);
 }
 
 export function setSearchOpen(open: boolean): void {
@@ -345,7 +392,8 @@ const closedTabs: Tab[] = [];
 export async function switchTab(tabId: string): Promise<void> {
   const tab = state.tabs.find((x) => x.id === tabId);
   if (!tab || tabId === state.activeTab) return;
-  await saveOpenPage();
+  if (!(await mayLeavePage())) return;
+  if (!state.tabs.some((x) => x.id === tabId)) return; // closed while the page was being saved
   set({
     activeTab: tab.id,
     home: tab.place === HOME,
@@ -372,10 +420,11 @@ export async function openInNewTab(pageId: string): Promise<void> {
 }
 
 export async function closeTab(tabId: string = state.activeTab): Promise<void> {
+  if (!state.tabs.some((x) => x.id === tabId)) return;
+  if (tabId === state.activeTab && !(await mayLeavePage())) return;
   const i = state.tabs.findIndex((x) => x.id === tabId);
   const tab = state.tabs[i];
   if (!tab) return;
-  if (tab.id === state.activeTab) await saveOpenPage();
   closedTabs.push(tab);
   if (closedTabs.length > 20) closedTabs.shift();
   const rest = state.tabs.filter((x) => x.id !== tabId);

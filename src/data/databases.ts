@@ -214,8 +214,11 @@ function turnIntoDatabase(ctx: Ctx, pageId: string, names: CreateDatabaseInput['
   const page = getPageRow(ctx, pageId);
   if (page.trashed_at !== null) fail('in_trash', 'That page is in the trash.', { pageId });
   if (page.kind === 'database' || page.data_source_id !== null) fail('invalid', 'That page is already part of a database.', { pageId });
-  const busy = ctx.db.prepare('select (select count(*) from blocks where page_id = ?) + (select count(*) from pages where parent_id = ?) as n').get<{ n: number }>(pageId, pageId)!.n;
+  const busy = ctx.db
+    .prepare(`select (select count(*) from blocks where page_id = ? and not (type = 'paragraph' and content = '[]')) + (select count(*) from pages where parent_id = ?) as n`)
+    .get<{ n: number }>(pageId, pageId)!.n;
   if (busy > 0) fail('invalid', 'Only an empty page can become a database.', { pageId });
+  ctx.db.prepare('delete from blocks where page_id = ?').run(pageId); // empty lines only
   const now = iso(ctx);
   ctx.db.prepare('insert into databases (page_id, is_inline, created_at, updated_at) values (?, 0, ?, ?)').run(pageId, now, now);
   const sourceId = uuidv7();

@@ -32,19 +32,27 @@ export function DatabasePage({ initial }: { initial: Page }) {
     el.style.height = `${el.scrollHeight}px`;
   }, [title]);
 
-  const flush = async (): Promise<void> => {
+  const saving = useRef<Promise<boolean>>(Promise.resolve(true));
+  const flush = (): Promise<boolean> => {
     window.clearTimeout(timer.current);
+    // one after another: a save on its way counts too when the page is left
+    saving.current = saving.current.then((ok) => (pending.current === null ? ok : saveTitle()));
+    return saving.current;
+  };
+  const saveTitle = async (): Promise<boolean> => {
     const next = pending.current;
-    if (next === null) return;
+    if (next === null) return true;
     pending.current = null;
     try {
       const { page: saved } = await call('page.update', { pageId: page.id, title: next });
       setPage(saved);
       setFailure(null);
+      return true;
     } catch (err) {
       // still in the box: kept as unsaved, so leaving the page or the next letter tries again
       pending.current ??= next;
       setFailure(err instanceof Error ? err.message : String(err));
+      return false;
     }
   };
   const flushRef = useRef(flush);

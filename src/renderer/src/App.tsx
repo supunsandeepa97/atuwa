@@ -1,5 +1,6 @@
 // The app window: the tab strip at the top (Windows draws its three buttons over the right end),
 // the sidebar, the page of the active tab, and the search, trash, move-to and settings windows.
+import { ConfirmDialog } from './components/ConfirmDialog.tsx';
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Home } from './components/Home.tsx';
@@ -62,7 +63,7 @@ function zoomStep(e: KeyboardEvent): 1 | -1 | 0 | null {
 }
 
 export function App() {
-  const { pageId, home } = useAppState();
+  const { pageId, home, leaveAsk } = useAppState();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -75,10 +76,11 @@ export function App() {
       .finally(() => setReady(true));
 
     // The window is closing: save the page and the tabs, then tell the main process it may close.
-    const offFlush = onEvent('app.flush', () => {
+    const offFlush = onEvent('app.flush', ({ round }) => {
       void saveOpenPage()
-        .then(() => saveSession())
-        .finally(() => window.notes.flushed());
+        .then((ok) => saveSession().then(() => ok))
+        .catch(() => false)
+        .then((ok) => window.notes.flushed(round, ok));
     });
 
     const onKey = (e: KeyboardEvent): void => {
@@ -157,6 +159,15 @@ export function App() {
       <TrashPanel />
       <MoveToDialog />
       <SettingsDialog />
+      {leaveAsk !== null ? (
+        <ConfirmDialog
+          title={t.editor.frame.leaveTitle}
+          body={t.editor.frame.leaveBody}
+          confirmLabel={t.editor.frame.leaveConfirm}
+          onConfirm={() => leaveAsk(true)}
+          onCancel={() => leaveAsk(false)}
+        />
+      ) : null}
     </div>
   );
 }

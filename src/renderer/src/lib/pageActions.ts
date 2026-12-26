@@ -2,7 +2,7 @@
 import type { PageSummary } from '../../../data/types.ts';
 import { keyBetween } from '../../../data/order.ts';
 import { call, isCommandError } from './bridge.ts';
-import { forgetPages, getAppState, openCreatedPage, openPage, rememberClosedByTrash, reopenAfterRestore, saveOpenPage } from '../state/app.ts';
+import { forgetPages, getAppState, HOME, mayLeavePage, openCreatedPage, openPage, rememberClosedByTrash, reopenAfterRestore, saveOpenPage } from '../state/app.ts';
 import { t } from '../strings/index.ts';
 
 /** Every live page, parents before children, with the titles of its parents. */
@@ -35,10 +35,20 @@ export async function copyPageLink(pageId: string): Promise<void> {
 
 /** Saves the open page first: the data layer refuses a save to a trashed page. */
 export async function trashPage(pageId: string): Promise<void> {
-  await saveOpenPage();
+  const open = getAppState().pageId;
+  // the open page goes along when it is this page or inside it: then unsaved text matters
+  const path = open === null ? [] : await call('page.path', { pageId: open }).catch(() => []);
+  if (path.some((p) => p.id === pageId)) {
+    if (!(await mayLeavePage())) return;
+  } else await saveOpenPage();
   await call('page.trash', { pageId });
   const gone = new Set<string>([pageId]);
-  const open = getAppState().pageId;
+  // tabs behind this one that show a page inside it are emptied too
+  for (const tab of getAppState().tabs) {
+    if (tab.place === null || tab.place === HOME || tab.place === open || gone.has(tab.place)) continue;
+    const label = await call('page.label', { pageId: tab.place }).catch(() => null);
+    if (label === null || label.trashed) gone.add(tab.place);
+  }
   if (open !== null && open !== pageId) {
     try {
       const { page } = await call('page.get', { pageId: open });
@@ -52,9 +62,9 @@ export async function trashPage(pageId: string): Promise<void> {
 }
 
 export async function duplicatePage(pageId: string): Promise<void> {
-  await saveOpenPage();
+  if (!(await mayLeavePage())) return;
   const { page } = await call('page.duplicate', { pageId });
-  await openPage(page.id);
+  await openPage(page.id, true);
 }
 
 export async function toggleFavourite(pageId: string, on: boolean): Promise<void> {
@@ -62,14 +72,14 @@ export async function toggleFavourite(pageId: string, on: boolean): Promise<void
 }
 
 export async function createInside(parentId: string | null): Promise<void> {
-  await saveOpenPage();
+  if (!(await mayLeavePage())) return;
   const { page } = await call('page.create', { parentId });
   await openCreatedPage(page);
 }
 
 /** The sidebar's "+" on a database: a new row in it, opened as a page. */
 export async function createRowIn(databaseId: string): Promise<void> {
-  await saveOpenPage();
+  if (!(await mayLeavePage())) return;
   const bundle = await call('database.get', { databaseId });
   const source = bundle.dataSources[0];
   if (source === undefined) return;

@@ -179,6 +179,11 @@ export const editorEn = {
     copied: 'Copied',
     copyMine: 'Copy my changes',
     titleLabel: 'Page title',
+    leaveTitle: 'Leave this page and lose your last changes?',
+    leaveBody: 'They could not be saved. Cancel to stay on the page, where you can see what is wrong and copy your changes.',
+    leaveConfirm: 'Leave and lose them',
+    actionFailed: 'That did not work',
+    dismiss: 'Dismiss',
   },
   placeholders: {
     default: "Write, or press '/' for blocks",

@@ -34,3 +34,11 @@ test('newer version, locked, read-only, full disk and anything else each say wha
   assert.match(say(new Error('database or disk is full')), /disk is full/);
   assert.match(startProblem(new Error('odd thing'), 'D:/notes').detail, /odd thing/);
 });
+
+test('a read-only or busy notes file never offers to put a backup in its place', () => {
+  for (const text of ['attempt to write a readonly database', 'database is locked', 'unable to open database file']) {
+    const p = startProblem(new Error(text), 'D:\\notes');
+    assert.equal(p.recover, undefined, text);
+    assert.ok(!/damaged/.test(p.message), text);
+  }
+});

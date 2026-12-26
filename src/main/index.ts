@@ -13,6 +13,7 @@ import schema2File from '../../schema/002_databases.sql?asset';
 import schema3File from '../../schema/003_search_scripts.sql?asset';
 import iconFile from '../../build/icon-256.png?asset';
 import tokens from '../../design/tokens.json';
+import { createCloser } from './closing.ts';
 import { createCommands, runDailyJobs } from '../data/commands.ts';
 import type { Ctx } from '../data/context.ts';
 import { MIGRATIONS, openDatabase } from '../data/db.ts';
@@ -84,9 +85,32 @@ let db: Sqlite | null = null;
 let ctxRef: Ctx | null = null;
 /** Google Drive backup (off until the user connects). */
 let gdrive: GDrive | null = null;
-const flushed = new WeakSet<BrowserWindow>();
-/** Windows asked to save because they are closing, with the timer that stops waiting for them. */
-const closing = new Map<BrowserWindow, NodeJS.Timeout>();
+const closer = createCloser<BrowserWindow>({
+  save: (win, round) => win.webContents.send(`${IPC_EVENT}:app.flush`, { round }),
+  ask: async (win, late, signal) => {
+    if (win.isDestroyed()) return false;
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      title: 'Atuwa',
+      message: late ? 'Atuwa is still saving your last changes.' : 'Atuwa could not save your last changes.',
+      detail: late
+        ? 'Keep the window open to let it finish. If you close it now, the last changes may be lost.'
+        : 'Keep the window open to see what is wrong and to copy your text. If you close it now, the changes since the last save are lost.',
+      buttons: ['Keep open', 'Close anyway'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      signal,
+    });
+    return response === 1;
+  },
+  close: (win) => {
+    if (!win.isDestroyed()) win.close();
+  },
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
+  waitMs: FLUSH_TIMEOUT_MS,
+});
 
 /** Each app window: its id in the stored session, and what it was opened for. Keyed by webContents id. */
 interface WinInfo {
@@ -478,7 +502,7 @@ function start(allowEmpty = false): void {
       storeWindow(info);
       const id = info.win.webContents.id;
       reloading.add(id);
-      flushed.delete(info.win);
+      closer.reset(info.win);
       info.win.webContents.once('did-finish-load', () => reloading.delete(id));
       info.win.webContents.reloadIgnoringCache();
     }
@@ -643,11 +667,9 @@ function start(allowEmpty = false): void {
     }
   });
 
-  ipcMain.on(IPC_FLUSHED, (event, saved: unknown) => {
+  ipcMain.on(IPC_FLUSHED, (event, round: unknown, saved: unknown) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win || !closing.has(win)) return; // asked to save for another reason (Windows shutting down)
-    if (saved === true) finishClose(win);
-    else askToClose(win, false);
+    if (win) closer.answer(win, Number(round), saved === true);
   });
 
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
@@ -851,15 +873,12 @@ function createWindow(opts: { windowId: string; startPageId: string | null; rest
 
   // Before the window closes, the editor gets a chance to save what is still unsaved.
   win.on('close', (event) => {
-    if (flushed.has(win) || win.webContents.isDestroyed() || win.webContents.isCrashed()) return;
-    event.preventDefault();
-    if (closing.has(win)) return; // already saving, or already asking
-    closing.set(win, setTimeout(() => askToClose(win, true), FLUSH_TIMEOUT_MS));
-    win.webContents.send(`${IPC_EVENT}:app.flush`, {});
+    if (win.webContents.isDestroyed() || win.webContents.isCrashed()) return;
+    if (!closer.request(win)) event.preventDefault();
   });
   // Windows is shutting down or signing out: there is no time to ask, but there is time to save.
   win.on('query-session-end', () => {
-    if (!win.webContents.isDestroyed()) win.webContents.send(`${IPC_EVENT}:app.flush`, {});
+    if (!win.webContents.isDestroyed()) win.webContents.send(`${IPC_EVENT}:app.flush`, { round: 0 });
   });
   // The window's own process died: say so instead of leaving an empty window.
   win.webContents.on('render-process-gone', (_event, details) => {
@@ -879,7 +898,7 @@ function createWindow(opts: { windowId: string; startPageId: string | null; rest
       .then(({ response }) => {
         if (win.isDestroyed()) return;
         if (response === 0) win.webContents.reload();
-        else finishClose(win);
+        else closer.force(win);
       });
   });
   const contentsId = win.webContents.id;
@@ -931,29 +950,6 @@ function createWindow(opts: { windowId: string; startPageId: string | null; rest
   return info;
 }
 
-/** A closing window that could not save (or has not finished): the person decides. */
-function askToClose(win: BrowserWindow, late: boolean): void {
-  if (win.isDestroyed() || flushed.has(win)) return;
-  clearTimeout(closing.get(win));
-  void dialog
-    .showMessageBox(win, {
-      type: 'warning',
-      title: 'Atuwa',
-      message: late ? 'Atuwa is still saving your last changes.' : 'Atuwa could not save your last changes.',
-      detail: late
-        ? 'Keep the window open to let it finish. If you close it now, the last changes may be lost.'
-        : 'Keep the window open to see what is wrong and to copy your text. If you close it now, the changes since the last save are lost.',
-      buttons: ['Keep open', 'Close anyway'],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-    })
-    .then(({ response }) => {
-      closing.delete(win);
-      if (response === 1) finishClose(win);
-    });
-}
-
 /** Windows' own note on a file about where it came from (an NTFS side stream; other disks have none). */
 function markFile(path: string, zone: string): void {
   try {
@@ -961,14 +957,6 @@ function markFile(path: string, zone: string): void {
   } catch {
     // not an NTFS disk
   }
-}
-
-function finishClose(win: BrowserWindow): void {
-  clearTimeout(closing.get(win));
-  closing.delete(win);
-  if (win.isDestroyed() || flushed.has(win)) return;
-  flushed.add(win);
-  win.close();
 }
 
 /** Folds the write-ahead log back into notes.db and closes the file. */

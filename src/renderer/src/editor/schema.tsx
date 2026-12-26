@@ -7,7 +7,7 @@ import { ColumnBlock, ColumnListBlock } from '@blocknote/xl-multi-column';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { FileText, Table } from 'lucide-react';
-import { labelOf, openInNewTab, openPage, UNTITLED, usePageLabel } from '../state/app.ts';
+import { labelOf, openInNewTab, openPage, UNTITLED, useCommitBeforeLeave, usePageLabel } from '../state/app.ts';
 import { t } from '../strings/index.ts';
 import { audioBlock, bookmarkBlock, fileBlock, imageBlock, linkToPageBlock, pdfBlock, videoBlock } from './media.tsx';
 import { DatabaseView } from '../components/database/DatabaseView.tsx';
@@ -250,6 +250,9 @@ function EquationView({ expression, editable, onChange }: { expression: string; 
     setEditing(false);
     if (draft !== expression) onChange(draft);
   };
+  useCommitBeforeLeave(() => {
+    if (editing) finish();
+  });
   return (
     <div className="w-full" contentEditable={false} data-testid="equation">
       <button

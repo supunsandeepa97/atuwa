@@ -203,6 +203,8 @@ export const shellEn = {
   },
   banner: {
     inTrash: 'This page is in the trash.',
+    inTrashWith: (parent: string) => `This page is in the trash together with ${parent}.`,
+    restoreParent: (parent: string) => `Restore ${parent}`,
     restore: 'Restore',
     deleteForever: 'Delete for good',
     restoredTop: 'Restored to the top level: the page it was inside is still in the trash.',

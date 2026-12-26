@@ -52,6 +52,14 @@ test('an empty page can be turned into a full-page database; a page with content
   assert.equal(bundle.database.id, page.id);
   assert.equal(bundle.database.title, 'Groceries');
   assert.equal(cmd['page.get']({ pageId: page.id }).page.kind, 'database');
+  // an empty line that was stored (typed in, then deleted) does not count as content; words do
+  const line = (id: string, text: string) => ({ id, parentBlockId: null, type: 'paragraph' as const, props: {}, content: text === '' ? [] : [{ type: 'text' as const, text }], position: 'a0' });
+  const typed = cmd['page.create']({ parentId: null, title: 'Typed' }).page;
+  const blockId = uuidv7();
+  const first = cmd['blocks.save']({ pageId: typed.id, baseRevision: typed.revision, upserts: [line(blockId, 'word')], deletes: [] } as never) as { revision: number };
+  assert.equal(code(() => cmd['database.create']({ parentId: null, inline: false, fromPageId: typed.id })), 'invalid');
+  cmd['blocks.save']({ pageId: typed.id, baseRevision: first.revision, upserts: [line(blockId, '')], deletes: [] } as never);
+  assert.equal(cmd['database.create']({ parentId: null, inline: false, fromPageId: typed.id }).bundle.database.id, typed.id);
   const busy = cmd['page.create']({ parentId: null, title: 'Busy' }).page;
   cmd['page.create']({ parentId: busy.id, title: 'Child' });
   assert.equal(code(() => cmd['database.create']({ parentId: null, inline: false, fromPageId: busy.id })), 'invalid');

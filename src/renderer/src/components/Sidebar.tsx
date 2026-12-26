@@ -51,7 +51,11 @@ export function Sidebar() {
   const [favourites, setFavourites] = useState<PageSummary[]>([]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** The list could not be loaded: goes away when it loads. */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** An action was refused: stays until the next action, whatever reloads in between. */
+  const [actionError, setError] = useState<string | null>(null);
+  const error = actionError ?? loadError;
   const [announce, setAnnounce] = useState('');
   const [menu, setMenu] = useState<{ page: PageSummary; anchor: HTMLElement } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -75,10 +79,10 @@ export function Sidebar() {
     ]);
     if (seq !== loadSeq.current) return;
     if (top === undefined || top.status === 'rejected') {
-      setError(messageOf(top?.status === 'rejected' ? top.reason : undefined));
+      setLoadError(messageOf(top?.status === 'rejected' ? top.reason : undefined));
       return;
     }
-    setError(null);
+    setLoadError(null);
     setRoots(top.value as PageSummary[]);
     if (favs?.status === 'fulfilled') setFavourites(favs.value as PageSummary[]);
     const gone: string[] = [];
@@ -107,9 +111,9 @@ export function Sidebar() {
     try {
       const list = await call('page.children', { parentId });
       setChildMap((prev) => ({ ...prev, [parentId]: list }));
-      setError(null);
+      setLoadError(null);
     } catch (err) {
-      setError(messageOf(err));
+      setLoadError(messageOf(err));
     }
   }, []);
 
@@ -174,9 +178,9 @@ export function Sidebar() {
 
   /** Runs a page action, showing a refusal in the sidebar. */
   const act = async (fn: () => Promise<unknown>): Promise<void> => {
+    setError(null);
     try {
       await fn();
-      setError(null);
     } catch (err) {
       setError(messageOf(err));
     }

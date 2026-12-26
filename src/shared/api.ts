@@ -141,8 +141,8 @@ export interface AppEvents {
   /** Pages were created, renamed, moved, trashed, restored or deleted. */
   'tree.changed': { pageIds: string[] };
   'trash.changed': Record<string, never>;
-  /** The window is about to close: save now, then call bridge.flushed(whether all is saved). */
-  'app.flush': Record<string, never>;
+  /** The window is about to close: save now, then call bridge.flushed(round, whether all is saved). */
+  'app.flush': { round: number };
   /** A setting was changed in another window (theme, text size). */
   'settings.changed': { key: string; value: unknown };
   /** Rows, values, properties or views of these databases changed: open views reload. */
@@ -158,7 +158,7 @@ export interface NotesBridge {
   /** Returns a function that stops listening. */
   on<E extends AppEventName>(event: E, handler: (payload: AppEvents[E]) => void): () => void;
   /** Answer to 'app.flush'. */
-  flushed(saved: boolean): void;
+  flushed(round: number, saved: boolean): void;
 }
 
 export const IPC_COMMAND = 'notes:cmd';
