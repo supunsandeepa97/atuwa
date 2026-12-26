@@ -4,9 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { ArrowUpRight, GripVertical, Plus } from 'lucide-react';
 import type { Property, QueryResult, RowData, View } from '../../../../data/dbtypes.ts';
-import { keyBetween } from '../../../../data/order.ts';
 import { call } from '../../lib/bridge.ts';
-import { openInNewTab, openPage, saveOpenPage } from '../../state/app.ts';
+import { openInNewTab, openPage } from '../../state/app.ts';
 import { t } from '../../strings/index.ts';
 import { Menu } from '../Menu.tsx';
 import { Cell } from './cells.tsx';
@@ -93,39 +92,46 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
     onFocused();
   }, [drawn, focusRow, onFocused]);
 
-  const move = (rowIndex: number, colIndex: number) => (dir: 'up' | 'down' | 'left' | 'right'): void => {
+  const move = (rowIndex: number, colIndex: number) => (dir: 'up' | 'down' | 'left' | 'right'): boolean => {
     let r = rowIndex;
     let c = colIndex;
     if (dir === 'up') r -= 1;
     if (dir === 'down') r += 1;
     if (dir === 'left') c -= 1;
     if (dir === 'right') c += 1;
-    if (c < 0 || c >= columns.length || r < 0 || r >= rows.length) return;
+    if (c < 0 || c >= columns.length || r < 0 || r >= rows.length) return false;
     const row = rows[r];
     const col = columns[c];
-    if (!row || !col) return;
+    if (!row || !col) return false;
     gridRef.current?.querySelector<HTMLElement>(`[data-row-id="${row.id}"][data-prop-id="${col.prop.id}"]`)?.focus();
+    return true;
   };
+
+  /** Runs an action; when it is refused, says why under the table. */
+  const attempt = (job: Promise<unknown>): Promise<void> =>
+    job.then(
+      () => setNotice(null),
+      (err: unknown) => setNotice(err instanceof Error ? err.message : String(err)),
+    );
 
   const saveValue = (row: RowData, prop: Property) => async (value: unknown): Promise<void> => {
     await call('row.setValue', { pageId: row.id, propertyId: prop.id, value });
   };
 
-  const moveRowTo = async (row: RowData, before: RowData | null, after: RowData | null): Promise<void> => {
+  const moveRowTo = async (row: RowData, target: RowData | undefined, after: boolean): Promise<void> => {
     if (sorted) {
       setNotice(d.table.movedSorted);
       return;
     }
-    await call('row.move', { pageId: row.id, position: keyBetween(after?.position ?? null, before?.position ?? null) });
+    if (target) await attempt(call('row.moveNextTo', { pageId: row.id, targetId: target.id, after }));
   };
 
   const open = async (row: RowData, newTab: boolean): Promise<void> => {
-    await saveOpenPage();
     if (newTab) await openInNewTab(row.id);
     else await openPage(row.id);
   };
 
-  const onDrop = (e: DragEvent, target: RowData, index: number): void => {
+  const onDrop = (e: DragEvent, target: RowData): void => {
     e.preventDefault();
     const id = dragging;
     setDragging(null);
@@ -135,12 +141,7 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
     if (!row) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const after = e.clientY > rect.top + rect.height / 2;
-    const rest = rows.filter((r) => r.id !== id);
-    const at = rest.findIndex((r) => r.id === target.id);
-    const prev = after ? rest[at] : rest[at - 1];
-    const next = after ? rest[at + 1] : rest[at];
-    void index;
-    void moveRowTo(row, next ?? null, prev ?? null);
+    void moveRowTo(row, target, after);
   };
 
   const totalWidth = 32 + columns.reduce((sum, c) => sum + widthOf(c.prop, c.col.width), 0) + 40;
@@ -189,6 +190,7 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
               </div>
             ))}
             {readOnly ? null : (
+              <div role="columnheader" className="shrink-0">
               <button
                 type="button"
                 aria-label={d.table.addProperty}
@@ -199,6 +201,7 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
               >
                 <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
+              </div>
             )}
           </div>
 
@@ -225,14 +228,15 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
                 if (next === null) return; // lost to a redraw, not left on purpose
                 onUnpin();
               }}
-              onDrop={(e) => onDrop(e, row, ri)}
+              onDrop={(e) => onDrop(e, row)}
             >
               {dropAt?.id === row.id ? <div aria-hidden="true" className={`pointer-events-none absolute right-0 left-8 h-0.5 bg-accent ${dropAt.after ? '-bottom-px' : '-top-px'}`} /> : null}
-              <div className="flex w-8 shrink-0 items-center justify-center">
+              <div role="gridcell" className="flex w-8 shrink-0 items-center justify-center">
                 {readOnly ? null : (
                   <button
                     type="button"
                     draggable
+                    tabIndex={-1}
                     aria-label={d.table.rowMenu(row.title === '' ? t.shell.untitled : row.title)}
                     title={d.table.dragRow}
                     data-testid="row-handle"
@@ -262,12 +266,15 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
                     className="w-full"
                     onSave={saveValue(row, prop)}
                     onMove={move(ri, ci)}
+                    onOpen={() => void open(row, false)}
+                    onMenu={readOnly ? undefined : (anchor) => setRowMenu({ row, anchor, index: ri })}
                     extra={
                       prop.type === 'title' ? (
                         <>
                           {row.iconEmoji ? <span aria-hidden="true" className="order-first">{row.iconEmoji}</span> : null}
                           <button
                             type="button"
+                            tabIndex={-1}
                             data-testid="row-open"
                             aria-label={d.table.openRow(row.title === '' ? t.shell.untitled : row.title)}
                             className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-border bg-bg px-1.5 text-xs text-muted opacity-0 hover:bg-surface-hover focus-visible:opacity-100 group-hover/row:opacity-100"
@@ -290,7 +297,7 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
 
           {/* empty states */}
           {result !== null && rows.length === 0 ? (
-            <div className="flex items-center gap-2 border-b border-border px-10 py-2 text-sm text-faint" data-testid={result.all === 0 ? 'db-empty' : 'db-no-match'}>
+            <div className="flex items-center gap-2 border-b border-border px-10 py-2 text-sm text-faint" role="status" data-testid={result.all === 0 ? 'db-empty' : 'db-no-match'}>
               {result.all === 0 ? (
                 <span>{d.table.empty}</span>
               ) : (
@@ -329,7 +336,7 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
       {propMenu !== null ? (
         <PropertyMenu
           anchor={propMenu.anchor}
-          prop={propMenu.prop}
+          prop={byId.get(propMenu.prop.id) ?? propMenu.prop}
           view={view}
           onClose={() => setPropMenu(null)}
           onFilter={() => onFilterBy(propMenu.prop.id)}
@@ -348,24 +355,35 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
               kind: 'action',
               id: 'duplicate',
               label: t.shell.rowMenu.duplicate,
-              onRun: () => void call('page.duplicate', { pageId: rowMenu.row.id }).catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err))),
+              onRun: () => void attempt(call('page.duplicate', { pageId: rowMenu.row.id })),
             },
             {
               kind: 'action',
               id: 'up',
               label: d.table.rowMoveUp,
               disabled: rowMenu.index === 0,
-              onRun: () => void moveRowTo(rowMenu.row, rows[rowMenu.index - 1] ?? null, rows[rowMenu.index - 2] ?? null),
+              onRun: () => void moveRowTo(rowMenu.row, rows[rowMenu.index - 1], false),
             },
             {
               kind: 'action',
               id: 'down',
               label: d.table.rowMoveDown,
               disabled: rowMenu.index >= rows.length - 1,
-              onRun: () => void moveRowTo(rowMenu.row, rows[rowMenu.index + 2] ?? null, rows[rowMenu.index + 1] ?? null),
+              onRun: () => void moveRowTo(rowMenu.row, rows[rowMenu.index + 1], true),
             },
             { kind: 'separator' },
-            { kind: 'action', id: 'delete', label: d.table.rowDelete, danger: true, onRun: () => void call('page.trash', { pageId: rowMenu.row.id }) },
+            {
+              kind: 'action',
+              id: 'delete',
+              label: d.table.rowDelete, danger: true,
+              onRun: () => {
+                // the keyboard goes on to the row next to it
+                const beside = rows[rowMenu.index + 1] ?? rows[rowMenu.index - 1];
+                const first = columns[0]?.prop.id;
+                lastCell.current = beside && first ? { row: beside.id, prop: first } : null;
+                void attempt(call('page.trash', { pageId: rowMenu.row.id }));
+              },
+            },
           ]}
         />
       ) : null}

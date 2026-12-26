@@ -448,3 +448,64 @@ test('a page made after a line gets its line right there, also inside a folded l
   assert.deepEqual(top.map((x) => x.refPageId ?? x.id), [one, a.id, two]);
   assert.equal(blocks.find((x) => x.refPageId === b.id)!.parentBlockId, one);
 });
+
+test('options: rename, recolour, count and delete work on the stored list', () => {
+  const { cmd } = setup();
+  const { bundle } = cmd['database.create']({ parentId: null, inline: false, title: 'Opts' });
+  const ds = bundle.dataSources[0]!.id;
+  const prop = cmd['property.create']({ dataSourceId: ds, type: 'select', name: 'Kind' }).property;
+  const fuel = cmd['property.addOption']({ propertyId: prop.id, name: 'Fuel' }).optionId;
+  const food = cmd['property.addOption']({ propertyId: prop.id, name: 'Food' }).optionId;
+  assert.equal(cmd['property.addOption']({ propertyId: prop.id, name: ' fuel ' }).optionId, fuel, 'the same name is the same option');
+  const { row } = cmd['row.create']({ dataSourceId: ds, title: 'A' });
+  cmd['row.setValue']({ pageId: row.id, propertyId: prop.id, value: fuel });
+  assert.equal(cmd['property.optionUse']({ propertyId: prop.id, optionId: fuel }).rows, 1);
+  assert.equal(cmd['property.optionUse']({ propertyId: prop.id, optionId: food }).rows, 0);
+  const { property } = cmd['property.updateOption']({ propertyId: prop.id, optionId: fuel, name: 'Diesel', colour: 'red' });
+  assert.deepEqual((property.config as { options: { id: string; name: string; colour: string }[] }).options[0], { id: fuel, name: 'Diesel', colour: 'red' });
+  assert.equal(code(() => cmd['property.updateOption']({ propertyId: prop.id, optionId: food, name: 'diesel' })), 'invalid', 'two options with one name');
+  cmd['property.deleteOption']({ propertyId: prop.id, optionId: fuel });
+  assert.equal(cmd['row.get']({ pageId: row.id }).row.values[prop.id], undefined);
+});
+
+test('a row moves next to another also when two rows share a place', () => {
+  const { cmd, ctx } = setup();
+  const { bundle } = cmd['database.create']({ parentId: null, inline: false, title: 'Order' });
+  const ds = bundle.dataSources[0]!.id;
+  const view = bundle.views[0]!.id;
+  const add = (title: string) => cmd['row.create']({ dataSourceId: ds, title }).row.id;
+  const [a, b, c, e] = [add('a'), add('b'), add('c'), add('d')] as [string, string, string, string];
+  const order = (): string => cmd['view.query']({ viewId: view }).rows.map((r) => r.title).join('');
+  cmd['row.moveNextTo']({ pageId: a, targetId: c, after: true });
+  assert.equal(order(), 'bcad');
+  cmd['row.moveNextTo']({ pageId: e, targetId: b, after: false });
+  assert.equal(order(), 'dbca');
+  const pos = (id: string) => ctx.db.prepare('select position from pages where id = ?').get<{ position: string }>(id)!.position;
+  ctx.db.prepare('update pages set position = ? where id = ?').run(pos(b), c); // what an earlier version could leave
+  const first = order().replace('a', '').replace('d', '')[0]!;
+  cmd['row.moveNextTo']({ pageId: a, targetId: first === 'b' ? b : c, after: true });
+  assert.equal(order(), first === 'b' ? 'dbac' : 'dcab');
+  assert.equal(new Set([a, b, c, e].map(pos)).size, 4);
+  const other = cmd['database.create']({ parentId: null, inline: false, title: 'Other' }).bundle.dataSources[0]!.id;
+  const far = cmd['row.create']({ dataSourceId: other, title: 'x' }).row.id;
+  assert.equal(code(() => cmd['row.moveNextTo']({ pageId: a, targetId: far, after: true })), 'invalid');
+});
+
+test('typeChangeLoss counts what would be emptied, and a restored property has its values', () => {
+  const { cmd } = setup();
+  const { bundle } = cmd['database.create']({ parentId: null, inline: false, title: 'Loss' });
+  const ds = bundle.dataSources[0]!.id;
+  const note = cmd['property.create']({ dataSourceId: ds, type: 'text', name: 'Note' }).property;
+  const rows = ['call Monday', '1,250.50', ''].map((v) => {
+    const { row } = cmd['row.create']({ dataSourceId: ds, title: 'r' });
+    if (v !== '') cmd['row.setValue']({ pageId: row.id, propertyId: note.id, value: v });
+    return row.id;
+  });
+  assert.deepEqual(cmd['property.typeChangeLoss']({ propertyId: note.id, type: 'number' }), { filled: 2, lost: 1 });
+  assert.equal(cmd['property.typeChangeLoss']({ propertyId: note.id, type: 'select' }).lost, 0);
+  cmd['property.delete']({ propertyId: note.id });
+  assert.deepEqual(cmd['property.listDeleted']({ databaseId: bundle.database.id }).map((p) => p.id), [note.id]);
+  cmd['property.create']({ dataSourceId: ds, type: 'text', name: 'Note' });
+  assert.notEqual(cmd['property.restore']({ propertyId: note.id }).property.name, 'Note', 'the name was taken meanwhile');
+  assert.ok(cmd['row.get']({ pageId: rows[0]! }).row.values[note.id]);
+});

@@ -1,12 +1,12 @@
 // A database drawn in the window: its view tabs, toolbar, filter chips and the active view.
 // Used by the full-page database (DatabasePage) and by the inline database block in a page body.
 // The root carries data-db-root: the page's key guard leaves keys typed in here alone.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import type { DatabaseBundle, View } from '../../../../data/dbtypes.ts';
 import { call } from '../../lib/bridge.ts';
 import { rememberView, rememberedView, useDatabase, useViewRows } from '../../lib/dbStore.ts';
-import { openPage, saveOpenPage } from '../../state/app.ts';
+import { openPage } from '../../state/app.ts';
 import { t } from '../../strings/index.ts';
 import { TableView } from './TableView.tsx';
 import { FilterChips, Toolbar, ViewTabs } from './ViewBar.tsx';
@@ -43,7 +43,9 @@ function LoadedDatabase({ bundle, version, mode, readOnly }: { bundle: DatabaseB
   const [search, setSearch] = useState('');
   const [extra, setExtra] = useState(0);
   const limit = view.config.loadLimit + extra;
-  const { result } = useViewRows(view.id, version, search, limit);
+  const { result, error: queryError } = useViewRows(view.id, version, search, limit);
+  const [failure, setFailure] = useState<string | null>(null);
+  const panelId = useId();
   const [focusRow, setFocusRow] = useState<string | null>(null);
   const [pinnedRow, setPinnedRow] = useState<string | null>(null);
   const [filterRequest, setFilterRequest] = useState<{ propertyId: string; seq: number } | null>(null);
@@ -62,7 +64,14 @@ function LoadedDatabase({ bundle, version, mode, readOnly }: { bundle: DatabaseB
   };
 
   const newRow = async (): Promise<void> => {
-    const { row } = await call('row.create', { dataSourceId: view.dataSourceId, viewId: view.id });
+    let row;
+    try {
+      ({ row } = await call('row.create', { dataSourceId: view.dataSourceId, viewId: view.id }));
+      setFailure(null);
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : String(err));
+      return;
+    }
     setPinnedRow(row.id);
     setFocusRow(row.id);
     // a row added past the load limit must still be on screen
@@ -88,7 +97,7 @@ function LoadedDatabase({ bundle, version, mode, readOnly }: { bundle: DatabaseB
             data-testid="inline-db-title"
             className="min-w-0 truncate rounded-md px-1 text-left text-xl font-semibold text-fg hover:bg-surface-hover"
             title={d.openFull}
-            onClick={() => void saveOpenPage().then(() => openPage(db.id))}
+            onClick={() => void openPage(db.id)}
           >
             {title}
           </button>
@@ -98,19 +107,25 @@ function LoadedDatabase({ bundle, version, mode, readOnly }: { bundle: DatabaseB
             title={d.openFull}
             data-testid="inline-db-open"
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-hover"
-            onClick={() => void saveOpenPage().then(() => openPage(db.id))}
+            onClick={() => void openPage(db.id)}
           >
             <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       ) : null}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border pb-1">
-        <ViewTabs views={bundle.views} activeId={view.id} databaseId={db.id} onPick={pick} />
+        <ViewTabs views={bundle.views} activeId={view.id} databaseId={db.id} panelId={panelId} readOnly={readOnly} onPick={pick} />
         {readOnly ? null : (
-          <Toolbar view={view} properties={properties} search={search} onSearch={setSearch} onNew={() => void newRow()} filterRequest={filterRequest} />
+          <Toolbar view={view} properties={properties} search={search} onSearch={setSearch} onNew={() => void newRow()} filterRequest={filterRequest} onError={setFailure} />
         )}
       </div>
-      <FilterChips view={view} properties={properties} />
+      <FilterChips view={view} properties={properties} readOnly={readOnly} />
+      {(failure ?? queryError) !== null ? (
+        <p role="alert" data-testid="db-failure" className="my-1 rounded-md border border-danger bg-danger-soft px-2 py-1 text-sm text-fg">
+          {d.errors.generic} {failure ?? queryError}
+        </p>
+      ) : null}
+      <div id={panelId} role="tabpanel" aria-label={view.name === '' ? d.tabs.untitled : view.name}>
       <TableView
         view={view}
         properties={properties}
@@ -120,14 +135,20 @@ function LoadedDatabase({ bundle, version, mode, readOnly }: { bundle: DatabaseB
         onShowMore={() => setExtra((x) => x + view.config.loadLimit)}
         onNewRow={newRow}
         onFilterBy={(propertyId) => setFilterRequest((r) => ({ propertyId, seq: (r?.seq ?? 0) + 1 }))}
-        onClearFilter={() => void call('view.update', { viewId: view.id, config: { filter: null } })}
+        onClearFilter={() => {
+          call('view.update', { viewId: view.id, config: { filter: null } }).then(
+            () => setFailure(null),
+            (err: unknown) => setFailure(err instanceof Error ? err.message : String(err)),
+          );
+        }}
         focusRow={focusRow}
         onFocused={onFocused}
         pinnedRow={pinnedRow}
         onUnpin={() => setPinnedRow(null)}
       />
+      </div>
       {result ? (
-        <div className="px-1 pt-1 text-xs text-faint" data-testid="db-count">
+        <div role="status" className="px-1 pt-1 text-xs text-faint" data-testid="db-count">
           {d.rowsCount(result.rows.length, result.total)}
         </div>
       ) : null}

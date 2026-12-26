@@ -412,7 +412,10 @@ export async function newTab(place: string | null = null, activate = true): Prom
   const tabs = [...state.tabs];
   tabs.splice(at + 1, 0, tab);
   set({ tabs });
-  if (activate) await switchTab(tab.id);
+  if (!activate) return;
+  await switchTab(tab.id);
+  // the person stayed on the page to save something: no empty tab is left behind
+  if (state.activeTab !== tab.id) set({ tabs: state.tabs.filter((x) => x.id !== tab.id) });
 }
 
 export async function openInNewTab(pageId: string): Promise<void> {

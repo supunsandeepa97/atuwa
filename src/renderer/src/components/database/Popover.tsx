@@ -8,7 +8,10 @@ import { createPortal } from 'react-dom';
 export interface PopoverProps {
   anchor: HTMLElement;
   label: string;
+  /** A click outside, and Escape unless onCancel is given. The owner may keep the panel open (a value that cannot be saved). */
   onClose: () => void;
+  /** Escape: leave without keeping what was typed. */
+  onCancel?: () => void;
   children: ReactNode;
   testId?: string;
   /** Width in px (default: fits its content, at least 240). */
@@ -19,11 +22,16 @@ export interface PopoverProps {
   cover?: boolean;
 }
 
-export function Popover({ anchor, label, onClose, children, testId, width, restoreFocus = true, cover = false }: PopoverProps) {
+const FIELDS = 'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), [tabindex="0"]';
+
+export function Popover({ anchor, label, onClose, onCancel, children, testId, width, restoreFocus = true, cover = false }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const placed = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const cancelRef = useRef(onCancel ?? onClose);
+  cancelRef.current = onCancel ?? onClose;
 
   useLayoutEffect(() => {
     const place = (): void => {
@@ -42,14 +50,18 @@ export function Popover({ anchor, label, onClose, children, testId, width, resto
     return () => window.cancelAnimationFrame(frame);
   }, [anchor, cover, width]);
 
+  // First field, else the panel itself. Also after a change that took the focused button away (a
+  // removed rule, a list in place of the menu): the keyboard must stay in the panel.
   useEffect(() => {
-    // first field, else the panel itself
     const el = ref.current;
     if (!el) return;
+    const active = document.activeElement;
+    if (placed.current && active !== null && active !== document.body) return;
+    placed.current = true;
     // the field marked for it first (a picked option's remove button may come earlier in the panel)
-    const first = el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>('input, select, textarea, button');
+    const first = el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>(FIELDS);
     (first ?? el).focus();
-  }, []);
+  });
 
   useEffect(() => {
     const onDown = (e: MouseEvent): void => {
@@ -86,12 +98,23 @@ export function Popover({ anchor, label, onClose, children, testId, width, resto
       data-testid={testId}
       tabIndex={-1}
       className="fixed z-(--tk-z-popover) flex max-h-[min(480px,calc(100vh-16px))] flex-col overflow-auto rounded-lg border border-border bg-surface-raised p-1 text-sm text-fg shadow-pop focus-visible:outline-none"
-      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: width ?? undefined, minWidth: width ? undefined : 240 }}
+      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: width ?? undefined, minWidth: width ? undefined : 240, maxWidth: 'calc(100vw - 16px)' }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
-          closeRef.current();
+          if (!e.nativeEvent.isComposing) cancelRef.current();
+        } else if (e.key === 'Tab' && !e.defaultPrevented) {
+          // Tab goes round inside the panel: it lies over the page, so leaving it would hide the focus
+          const list = [...(ref.current?.querySelectorAll<HTMLElement>(FIELDS) ?? [])].filter((x) => x.tabIndex >= 0 && x.offsetParent !== null);
+          const first = list[0];
+          const last = list[list.length - 1];
+          if (!first || !last) return;
+          const at = document.activeElement;
+          if (e.shiftKey ? at === first || at === ref.current : at === last) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+          }
         }
       }}
     >

@@ -7,7 +7,7 @@ import { iso } from './context.ts';
 import { tx } from './db.ts';
 import { fail } from './errors.ts';
 import { uuidv7 } from './ids.ts';
-import { isOrderKey, keyBetween } from './order.ts';
+import { isOrderKey, keyBetween, keysBetween } from './order.ts';
 import { bumpRevision, getRow as getPageRow } from './pages.ts';
 import type { Changes } from './types.ts';
 import { COMPUTED_TYPES, PROPERTY_TYPES } from './dbtypes.ts';
@@ -442,6 +442,35 @@ export function addOption(ctx: Ctx, input: { propertyId: string; name: string })
   });
 }
 
+/** Renames or recolours one option, working on the stored list (see addOption). */
+export function updateOption(ctx: Ctx, input: { propertyId: string; optionId: string; name?: string; colour?: string }): { property: Property; changes: Changes } {
+  return tx(ctx.db, () => {
+    const prop = getProperty(ctx, input.propertyId);
+    const have = ((prop.config as { options?: { id: string; name: string; colour: string }[] }).options ?? []);
+    if (!have.some((o) => o.id === input.optionId)) fail('not_found', 'That option does not exist any more.', { optionId: String(input.optionId) });
+    const options = have.map((o) => (o.id === input.optionId ? { ...o, name: input.name ?? o.name, colour: input.colour ?? o.colour } : o));
+    return updateProperty(ctx, { propertyId: prop.id, config: { ...prop.config, options } });
+  });
+}
+
+/** Rows that use an option: asked before it is deleted. */
+export function optionUse(ctx: Ctx, input: { propertyId: string; optionId: string }): { rows: number } {
+  const prop = getProperty(ctx, input.propertyId);
+  let rows = 0;
+  for (const value of columnValues(ctx, prop).values()) if (Array.isArray(value) ? value.includes(input.optionId) : value === input.optionId) rows += 1;
+  return { rows };
+}
+
+/** Deletes one option; the cells that held it lose it. */
+export function deleteOption(ctx: Ctx, input: { propertyId: string; optionId: string }): { property: Property; changes: Changes } {
+  return tx(ctx.db, () => {
+    const prop = getProperty(ctx, input.propertyId);
+    const have = ((prop.config as { options?: { id: string }[] }).options ?? []);
+    if (!have.some((o) => o.id === input.optionId)) return { property: prop, changes: emptyChanges() };
+    return updateProperty(ctx, { propertyId: prop.id, config: { ...prop.config, options: have.filter((o) => o.id !== input.optionId) } });
+  });
+}
+
 /**
  * Changes a property's type and converts every value (propertyTypes.convertValues). The title
  * property cannot change type, and no property can become a title.
@@ -692,6 +721,38 @@ export function moveRow(ctx: Ctx, input: { pageId: string; position: string }): 
     const changes = emptyChanges();
     touchDb(changes, databaseId);
     return { row: loadRow(ctx, r.id), changes };
+  });
+}
+
+/**
+ * Puts a row right before or after another one. The place is worked out from the stored rows, so it
+ * is right also when the window has not loaded the row next to it.
+ */
+export function moveRowNextTo(ctx: Ctx, input: { pageId: string; targetId: string; after: boolean }): { row: RowData; changes: Changes } {
+  return tx(ctx.db, () => {
+    const r = rowById(ctx, input.pageId);
+    const target = rowById(ctx, input.targetId);
+    if (target.data_source_id !== r.data_source_id) fail('invalid', 'Those rows are in different databases.');
+    writableSource(ctx, r.data_source_id);
+    if (target.id === r.id) return { row: loadRow(ctx, r.id), changes: emptyChanges() };
+    const rows = ctx.db
+      .prepare('select id, position from pages where data_source_id = ? and id <> ? order by position, id')
+      .all<{ id: string; position: string }>(r.data_source_id, r.id);
+    const at = rows.findIndex((x) => x.id === target.id) + (input.after ? 1 : 0);
+    const before = rows[at - 1]?.position ?? null;
+    const next = rows[at]?.position ?? null;
+    if (before !== null && next !== null && before >= next) {
+      // two rows share a place (an earlier version could do that): give every row its own again
+      const ids = rows.map((x) => x.id);
+      ids.splice(at, 0, r.id);
+      const keys = keysBetween(null, null, ids.length);
+      const put = ctx.db.prepare('update pages set position = ? where id = ?');
+      ids.forEach((id, i) => put.run(keys[i]!, id));
+      const changes = emptyChanges();
+      touchDb(changes, getSource(ctx, r.data_source_id).database_id);
+      return { row: loadRow(ctx, r.id), changes };
+    }
+    return moveRow(ctx, { pageId: r.id, position: keyBetween(before, next) });
   });
 }
 

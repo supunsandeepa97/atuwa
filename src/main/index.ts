@@ -253,6 +253,11 @@ function start(allowEmpty = false): void {
     },
     'file.info': (input: { fileId: string }) => files.getFile(ctx, String(input?.fileId ?? '')),
     'app.openExternal': (input: { url: string }) => {
+      // an address from an email cell: one plain address, no subject or body smuggled in
+      if (/^mailto:[^\s?&@]+@[^\s?&@]+$/i.test(String(input?.url))) {
+        void shell.openExternal(input.url);
+        return null;
+      }
       const u = webUrl(input?.url);
       if (!u) throw dataError('invalid', 'Only web addresses (http or https) can be opened.');
       void shell.openExternal(u.toString());

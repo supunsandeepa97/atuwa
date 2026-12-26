@@ -1,5 +1,5 @@
 // Labels of databases: views, cells, property menus, filters and sorts (English). Our own words.
-import type { Calculation, Condition, OptionColour, PropertyType, RelativeDate, ViewLayout } from '../../../data/dbtypes.ts';
+import type { Calculation, Condition, DateFormat, TimeFormat, OptionColour, PropertyType, RelativeDate, ViewLayout } from '../../../data/dbtypes.ts';
 
 export const databasesEn = {
   /** Names given to what a new database starts with. */
@@ -23,7 +23,9 @@ export const databasesEn = {
     moveRight: 'Move right',
     nameLabel: 'View name',
     untitled: 'Untitled view',
-    lastView: 'A database needs at least one view.',
+    deleteTitle: (name: string) => `Delete the view ${name}?`,
+    deleteBody: 'Its filters, sorts and columns are lost. The rows stay.',
+    deleteConfirm: 'Delete view',
   },
 
   layouts: { table: 'Table', board: 'Board', list: 'List', calendar: 'Calendar', gallery: 'Gallery', timeline: 'Timeline' } satisfies Record<ViewLayout, string>,
@@ -36,6 +38,7 @@ export const databasesEn = {
     clearSearch: 'Clear search',
     newRow: 'New',
     count: (n: number) => `${n}`,
+    properties: 'Properties',
   },
 
   table: {
@@ -63,7 +66,8 @@ export const databasesEn = {
     no: 'Not ticked',
     editLabel: (prop: string) => `Edit ${prop}`,
     invalidNumber: 'Type a number, such as 12 or 1,250.50',
-    openLink: 'Ctrl+click to open',
+    openLink: (value: string) => `Open ${value}`,
+    value: (prop: string, value: string) => `${prop}: ${value}`,
   },
 
   options: {
@@ -73,6 +77,14 @@ export const databasesEn = {
     none: 'No options yet. Type a name to add one.',
     remove: (name: string) => `Remove ${name}`,
     picked: 'Picked',
+    edit: 'Edit options',
+    name: 'Option name',
+    colour: (name: string) => `Colour of ${name}`,
+    deleteOne: (name: string) => `Delete ${name}`,
+    deleteTitle: (name: string) => `Delete the option ${name}?`,
+    deleteBody: (rows: number) => `${rows} ${rows === 1 ? 'row uses' : 'rows use'} it and will lose it. This cannot be undone.`,
+    deleteConfirm: 'Delete option',
+    done: 'Done',
   },
 
   date: {
@@ -85,6 +97,9 @@ export const databasesEn = {
     endTime: 'End time',
     clear: 'Clear',
     done: 'Done',
+    incomplete: 'Finish the date, or press Clear.',
+    endMissing: 'Pick an end date, or untick End date.',
+    endBeforeStart: 'The end is before the start.',
   },
 
   property: {
@@ -105,8 +120,19 @@ export const databasesEn = {
     addType: 'Type',
     typeFilter: 'Find a type',
     pickType: 'Pick a type',
-    hidden: (n: number) => `${n} hidden`,
-    showAll: 'Show all properties',
+    deleteTitle: (name: string) => `Delete the property ${name}?`,
+    deleteBody: 'It goes from every view and row. You can bring it back under Properties in the toolbar.',
+    deleteConfirm: 'Delete property',
+    changeTitle: (type: string) => `Change to ${type} and lose values?`,
+    changeBody: (lost: number, filled: number) => `${lost} of ${filled} filled ${filled === 1 ? 'row does' : 'rows do'} not fit the new type and will be emptied. This cannot be undone.`,
+    changeConfirm: 'Change type',
+    numberFormat: 'Number format',
+    dateFormat: 'Date format',
+    timeFormat: 'Time format',
+    shownHere: 'Shown in this view',
+    deleted: 'Deleted properties',
+    restore: (name: string) => `Restore ${name}`,
+    restoreShort: 'Restore',
   },
 
   types: {
@@ -145,6 +171,13 @@ export const databasesEn = {
     unique_id: 'A number given to each row',
   } satisfies Record<PropertyType, string>,
 
+  /** Number formats people pick most; any other stored one keeps working and shows by its own name. */
+  numberFormats: {
+    number: 'Plain (1234.5)', number_with_commas: 'With commas (1,234.5)', percent: 'Percent', dollar: 'US dollar', euro: 'Euro', pound: 'Pound', rupee: 'Indian rupee', sri_lankan_rupee: 'Sri Lankan rupee', yen: 'Yen', yuan: 'Yuan', australian_dollar: 'Australian dollar', canadian_dollar: 'Canadian dollar', singapore_dollar: 'Singapore dollar', dirham: 'Dirham',
+  } as Record<string, string>,
+  dateFormats: { full: 'December 1, 2026', short: 'Short', month_day_year: '12/01/2026', day_month_year: '01/12/2026', year_month_day: '2026/12/01', relative: 'Relative (Today)' } satisfies Record<DateFormat, string>,
+  timeFormats: { '12_hour': '12 hour', '24_hour': '24 hour' } satisfies Record<TimeFormat, string>,
+
   sort: {
     title: 'Sorts',
     none: 'No sorts. Rows show in the order they were added or moved.',
@@ -172,6 +205,7 @@ export const databasesEn = {
     yes: 'Ticked',
     no: 'Not ticked',
     pickDate: 'Exact date',
+    invalidNumber: 'Type a number',
   },
 
   conditions: {
@@ -249,6 +283,7 @@ export const databasesEn = {
   rowPage: {
     label: 'Properties',
     addProperty: 'Add a property',
+    loadFailed: 'The properties could not be loaded.',
     inDatabase: (title: string) => `In ${title}`,
   },
 

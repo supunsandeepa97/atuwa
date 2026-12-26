@@ -263,6 +263,7 @@ test('D0: full-page database, every D0 type, sort, filter, second view, restart,
   await view3.getByTestId('view-tab').first().click();
   await view3.locator(`[data-testid="db-column"][data-prop-id="${notes}"]`).click();
   await page.getByTestId('prop-delete').click();
+  await page.getByTestId('confirm-ok').click();
   await expect(view3.locator(`[data-testid="db-column"][data-prop-id="${notes}"]`)).toHaveCount(0);
   await expect.poll(() => props(dataDir, dbId).find((p) => p.id === notes)?.deleted_at ?? null).not.toBeNull();
   await view3.locator(`[data-testid="db-row"][data-row-id="${galle}"]`).hover();

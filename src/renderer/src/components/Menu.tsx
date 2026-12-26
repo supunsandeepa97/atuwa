@@ -63,6 +63,8 @@ export function Menu({ label, items, anchor, onClose, footer, testId }: MenuProp
     if (!it || it.kind === 'separator' || it.kind === 'label') return;
     if (it.kind === 'action' && it.disabled) return;
     onClose();
+    // back to the button first, so the keyboard is somewhere; the action may move it on
+    if (anchor.isConnected) anchor.focus();
     it.onRun();
   };
 
@@ -85,8 +87,8 @@ export function Menu({ label, items, anchor, onClose, footer, testId }: MenuProp
         close();
         break;
       case 'Tab':
-        onClose();
-        return;
+        close();
+        break;
       case 'Enter':
       case ' ':
         run(active);
