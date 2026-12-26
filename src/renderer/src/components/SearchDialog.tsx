@@ -102,7 +102,7 @@ function SearchPanel() {
   const seq = useRef(0);
   // What the list on screen answers. Enter pressed before the answer to the words in the box is there
   // waits for it: it used to open the first hit of the words typed before.
-  const answered = useRef<string | null>(null);
+  const [answers, setAnswers] = useState<string | null>(null); // drawn together with the list
   // The words are read from the box itself, which is ahead of what was last drawn.
   const enterFor = useRef<string | null>(null);
   const askedWith = (words: string): string => JSON.stringify([words.trim(), titleOnly, inPage, edited, sort]);
@@ -151,14 +151,10 @@ function SearchPanel() {
           setMode('results');
         }
         setHits(found);
-        answered.current = asked;
+        setAnswers(asked);
         setAnsweredFor(query);
         setActive(0);
         setError(null);
-        const first = found[0];
-        const wanted = enterFor.current === asked;
-        enterFor.current = null;
-        if (wanted && first) open(first);
       } catch (err) {
         if (mine === seq.current) setError(messageOf(err));
       }
@@ -170,6 +166,12 @@ function SearchPanel() {
     const timer = window.setTimeout(() => void run(), 120);
     return () => window.clearTimeout(timer);
   }, [text, titleOnly, inPage, edited, sort, openPageId]);
+
+  useEffect(() => {
+    if (answers === null || enterFor.current !== answers) return;
+    enterFor.current = null;
+    if (hits[0]) open(hits[0]);
+  }, [answers, hits]);
 
   useEffect(() => {
     document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' });
@@ -186,7 +188,7 @@ function SearchPanel() {
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const now = askedWith(e.currentTarget.value);
-      if (answered.current !== now) {
+      if (answers !== now) {
         enterFor.current = now;
         return;
       }
@@ -232,7 +234,7 @@ function SearchPanel() {
         aria-label={t.shell.search.dialogLabel}
         data-testid="search-dialog"
         onKeyDown={onPanelKeyDown}
-        className="mt-[min(6rem,10vh)] flex max-h-(--tk-modal-max-height-pct) w-(--tk-modal-search-width) max-w-9/10 flex-col rounded-lg border border-border bg-surface-raised shadow-modal"
+        className="mt-[min(6rem,8vh)] flex max-h-[max(80%,calc(92vh-1rem))] [@media(min-height:400px)]:max-h-(--tk-modal-max-height-pct) w-(--tk-modal-search-width) max-w-9/10 flex-col rounded-lg border border-border bg-surface-raised shadow-modal"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
           <Search size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-faint" />
@@ -250,7 +252,10 @@ function SearchPanel() {
             spellCheck={false}
             placeholder={t.shell.search.placeholder}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              enterFor.current = null;
+              setText(e.target.value);
+            }}
             onKeyDown={onInputKeyDown}
             className="min-w-0 flex-1 bg-transparent text-base text-fg placeholder:text-faint"
           />
@@ -346,7 +351,7 @@ function SearchPanel() {
           </div>
         </div>
 
-        <div className="shrink-0 border-t border-border px-4 py-2 text-xs text-faint">{t.shell.search.footer}</div>
+        <div className="shrink-0 border-t border-border px-4 py-2 text-xs text-faint [@media(max-height:320px)]:hidden">{t.shell.search.footer}</div>
       </div>
     </div>
   );

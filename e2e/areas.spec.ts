@@ -207,7 +207,7 @@ test('at the largest zoom, in the smallest window, nothing is cut off and the pa
       await expect.poll(() => box.locator('[role="listbox"] [role="option"]').first().evaluate((el) => {
         const o = el.getBoundingClientRect(); const list = el.closest('[role="listbox"]')!.parentElement!.getBoundingClientRect();
         return Math.min(o.bottom, list.bottom) - Math.max(o.top, list.top);
-      })).toBeGreaterThan(16);
+      })).toBeGreaterThan(24);
     }
     if (open === 'Control+,') {
       // every section can be reached, also those below the edge

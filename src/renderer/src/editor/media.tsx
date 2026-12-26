@@ -572,11 +572,11 @@ export function markFreshPicker(blockId: string): void {
 
 function PagePicker({ blockId, onPick }: { blockId: string; onPick: (pageId: string) => void }) {
   const [query, setQuery] = useState('');
-  const [pages, setPages] = useState<{ id: string; title: string; iconEmoji: string | null }[]>([]);
+  // the list on screen and the words it answers, always drawn together
+  const [{ pages, answers }, setAnswer] = useState<{ pages: { id: string; title: string; iconEmoji: string | null }[]; answers: string | null }>({ pages: [], answers: null });
   const [active, setActive] = useState(0);
-  // The words the list answers. Enter pressed before the answer to the words in the box waits for it;
-  // the words are read from the box itself, which is ahead of what was last drawn.
-  const answered = useRef<string | null>(null);
+  // Enter pressed before the answer to the words in the box is on screen waits for it; the words are
+  // read from the box itself, which is ahead of what was last drawn.
   const enterFor = useRef<string | null>(null);
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -587,17 +587,19 @@ function PagePicker({ blockId, onPick }: { blockId: string; onPick: (pageId: str
     let live = true;
     void call('page.suggest', { text: query, limit: 8 }).then((list) => {
       if (!live) return;
-      answered.current = query;
       setActive(0);
-      setPages(list.map((p) => ({ id: p.id, title: p.title, iconEmoji: p.iconEmoji })));
-      const wanted = enterFor.current === query;
-      enterFor.current = null;
-      if (wanted && list[0]) onPick(list[0].id);
+      setAnswer({ pages: list.map((p) => ({ id: p.id, title: p.title, iconEmoji: p.iconEmoji })), answers: query });
     }).catch(() => undefined);
     return () => {
       live = false;
     };
   }, [query]);
+  useEffect(() => {
+    if (answers === null || enterFor.current !== answers) return;
+    enterFor.current = null;
+    if (pages[0]) onPick(pages[0].id);
+    // only a new answer matters here
+  }, [answers, pages]);
   return (
     <div className="w-full rounded-md bg-surface px-3 py-2" contentEditable={false} data-testid="link-to-page-picker">
       <input
@@ -612,7 +614,10 @@ function PagePicker({ blockId, onPick }: { blockId: string; onPick: (pageId: str
         placeholder={t.editor.linkToPage.placeholder}
         value={query}
         className="w-full rounded-sm border border-border-input bg-bg px-2 py-1 text-sm text-fg"
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => {
+          enterFor.current = null;
+          setQuery(e.target.value);
+        }}
         onKeyDown={(e) => {
           stop(e);
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -622,7 +627,7 @@ function PagePicker({ blockId, onPick }: { blockId: string; onPick: (pageId: str
             e.preventDefault();
             const hit = pages[active];
             const words = e.currentTarget.value;
-            if (answered.current !== words) enterFor.current = words;
+            if (answers !== words) enterFor.current = words;
             else if (hit) onPick(hit.id);
           }
         }}
