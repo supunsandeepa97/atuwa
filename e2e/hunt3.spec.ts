@@ -81,8 +81,7 @@ test('T3 opening a search result puts the caret at the end of the found block', 
   await hit.click();
   await expect(page.getByTestId('search-dialog')).toHaveCount(0);
   await page.keyboard.type(' found');
-  await saved(page);
-  expect(texts(dataDir, pid)).toEqual(['Alpha line', 'Battery plan found', 'Last line']);
+  await expect.poll(() => texts(dataDir, pid)).toEqual(['Alpha line', 'Battery plan found', 'Last line']);
   await closeApp(run);
 });
 

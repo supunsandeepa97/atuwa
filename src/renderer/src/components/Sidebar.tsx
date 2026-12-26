@@ -182,6 +182,12 @@ export function Sidebar() {
     window.requestAnimationFrame(() => treeRef.current?.querySelector<HTMLElement>(`[data-page-id="${CSS.escape(id)}"]`)?.focus());
   };
 
+  /** After a page was moved: back to its row, unless the person has gone to another row meanwhile. */
+  const focusMoved = (id: string) => {
+    const row = document.activeElement?.closest<HTMLElement>('[data-testid="tree-row"]');
+    if (!row || row.dataset.pageId === id) focusRow(id);
+  };
+
   /** Runs a page action, showing a refusal in the sidebar. */
   const act = async (fn: () => Promise<unknown>): Promise<void> => {
     setError(null);
@@ -228,13 +234,13 @@ export function Sidebar() {
         await movePageTo(page.id, grand, { after: page.parentId });
         setAnnounce(s.moved(labelOf(page), grand === null ? null : labelOf(byId.get(grand)?.page ?? page)));
       }
-      focusRow(page.id);
+      focusMoved(page.id);
     });
 
   const reorder = (page: PageSummary, dir: -1 | 1) =>
     act(async () => {
       if (await moveAmongSiblings(page, dir)) setAnnounce(s.movedOrder(labelOf(page)));
-      focusRow(page.id);
+      focusMoved(page.id);
     });
 
   const menuItems = (page: PageSummary): MenuItem[] => {
