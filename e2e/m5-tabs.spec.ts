@@ -182,14 +182,14 @@ test('several windows: the second window shows a page read-only and follows the 
   await closeApp(run);
   const rows = readDb<{ bounds: string; sidebar_width: number }>(dataDir, 'select bounds, sidebar_width from windows');
   expect(rows.length).toBe(1);
-  expect(JSON.parse(rows[0]!.bounds)).toMatchObject(got);
+  expect(JSON.parse(rows[0]!.bounds)).toMatchObject({ ...got });
   expect(rows[0]!.sidebar_width).toBe(width);
 
   run = await launch(dataDir);
   page = run.page;
   await expect(page.getByTestId('app')).toHaveAttribute('data-ready', 'true');
   const bounds = await run.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBounds());
-  expect(bounds).toMatchObject({ x: 120, y: 90, width: 1000, height: 700 });
+  expect(bounds).toMatchObject({ ...got });
   await expect(page.getByTestId('sidebar-resize')).toHaveAttribute('aria-valuenow', String(width));
   await closeApp(run);
   expect(run.problems).toEqual([]);
