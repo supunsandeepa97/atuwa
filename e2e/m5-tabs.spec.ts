@@ -44,7 +44,7 @@ test('tabs: keys, history per tab, one document for two tabs, restored after a r
   await expect(activeTitle(page)).toHaveText('Apples');
 
   // --- Ctrl+click and middle-click in the sidebar open behind ---
-  await row(page, b).click({ modifiers: ['Control'] });
+  await row(page, b).click({ modifiers: ['ControlOrMeta'] });
   await expect(tabs(page)).toHaveCount(3);
   await shows(page, 'Apples');
   await row(page, a).click({ button: 'middle' });

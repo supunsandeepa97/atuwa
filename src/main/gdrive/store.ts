@@ -2,9 +2,10 @@
 // restore swaps notes.db, and must not switch Drive backup off or bring back another PC's account.
 //
 //   gdrive.json         plain: on/off, client ID, email, key state, last upload, last error
-//   gdrive-secrets.bin  sealed by the injected Sealer (Electron safeStorage = Windows DPAPI):
+//   gdrive-secrets.bin  sealed by the injected Sealer (Electron safeStorage: Windows DPAPI, the Mac keychain, a Linux keyring):
 //                       refresh token, client secret, derived backup key. Never plain text,
 //                       never in the database, never sent to the window, never logged.
+import { noSafeHint, systemName } from '../system.ts';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BackupKey } from './crypto.ts';
@@ -14,7 +15,7 @@ export const SECRETS_FILE = 'gdrive-secrets.bin';
 /** The same two files for the backup to a folder. */
 export const FOLDER_FILES = { state: 'folder-backup.json', secrets: 'folder-backup-secrets.bin' } as const;
 
-/** Seals text so only this Windows user on this PC can open it. */
+/** Seals text so only this user on this computer can open it. */
 export interface Sealer {
   available(): boolean;
   seal(text: string): Buffer;
@@ -121,7 +122,7 @@ export function createStore(dataDir: string, sealer: Sealer, names: { state: str
     if (Object.keys(next).length === 0) {
       rmSync(secretsFile, { force: true });
     } else {
-      if (!sealer.available()) throw new Error('Windows cannot protect the sign-in on this PC, so it is not kept.');
+      if (!sealer.available()) throw new Error(`${systemName()} cannot protect the sign-in on this computer, so it is not kept.${noSafeHint()}`);
       writeAtomic(secretsFile, sealer.seal(JSON.stringify(next)));
     }
     secrets = next as GDriveSecrets;

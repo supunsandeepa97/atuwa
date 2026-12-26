@@ -1,7 +1,8 @@
 // The main process: owns the database file, the windows and the jobs. The only place that
 // touches disk. The window reaches it through the commands in shared/api.ts and nothing else.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, safeStorage, screen, session, shell } from 'electron';
 import type { IpcMainInvokeEvent, WebContents } from 'electron';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
@@ -26,6 +27,8 @@ import { FILE_SCHEME, IPC_COMMAND, IPC_EVENT, IPC_FLUSHED } from '../shared/api.
 import type { AppEventName, AppEvents, Reply, ShellCommands } from '../shared/api.ts';
 import { LEGACY_FOLDER, resolveDataDir } from './dataDir.ts';
 import { titleBarColours } from './chrome.ts';
+import { macMenu } from './menu.ts';
+import { quarantineMark, sealsSafely } from './system.ts';
 import {
   extractPreview, isPrivateAddress, isRiskyToOpen, MAX_IMPORT_BYTES, MAX_PREVIEW_HTML_BYTES, MAX_PREVIEW_IMAGE_BYTES, parseRange,
   isPlainMail, PREVIEW_TIMEOUT_MS, readCapped, safeFileName, SERVABLE, sniffImage, storedMime, webUrl,
@@ -44,6 +47,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** How long a closing window may take to save before the person is asked. */
 const FLUSH_TIMEOUT_MS = 5000;
 const JOBS_EVERY_MS = 60 * 60_000;
+const isMac = process.platform === 'darwin';
 
 // ----- data folder: decided before anything else, because the single-instance lock is keyed on it -----
 const dataDir = resolveDataDir({
@@ -87,6 +91,8 @@ let ctxRef: Ctx | null = null;
 let gdrive: GDrive | null = null;
 /** Backup to a folder the person picks (off until one is chosen). */
 let folderBackup: GDrive | null = null;
+/** Quit was chosen (the Mac menu, the Dock): every open window belongs to the session, not only the last. */
+let quitting = false;
 const closer = createCloser<BrowserWindow>({
   save: (win, round) => win.webContents.send(`${IPC_EVENT}:app.flush`, { round }),
   ask: async (win, late, signal) => {
@@ -104,6 +110,7 @@ const closer = createCloser<BrowserWindow>({
       noLink: true,
       signal,
     });
+    if (response !== 1) quitting = false; // the person stays, so this is no longer the end of the session
     return response === 1;
   },
   close: (win) => {
@@ -240,8 +247,20 @@ function start(allowEmpty = false): void {
   ctxRef = ctx;
   const dataCommands = createCommands(ctx);
   // No application menu: its built-in keys (Ctrl+W closes the window, Ctrl+R reloads, its own zoom)
-  // would fight the tab keys. The window handles its keys itself.
-  Menu.setApplicationMenu(null);
+  // would fight the tab keys. The window handles its keys itself. A Mac needs one (see menu.ts).
+  Menu.setApplicationMenu(
+    isMac
+      ? Menu.buildFromTemplate(
+          macMenu(() => {
+            const win = BrowserWindow.getFocusedWindow() ?? firstWindow();
+            if (!win) return;
+            if (win.isMinimized()) win.restore();
+            win.focus();
+            win.webContents.send(`${IPC_EVENT}:app.openSettings`, {});
+          }),
+        )
+      : null,
+  );
   const shellCommands: Omit<ShellCommands, AsyncCommand> = {
     'file.import': (input: { bytes: Uint8Array; name: string }) => {
       const bytes = input?.bytes;
@@ -249,8 +268,8 @@ function start(allowEmpty = false): void {
       if (bytes.length > MAX_IMPORT_BYTES) throw dataError('invalid', 'That file is larger than 200 MB.');
       const name = safeFileName(typeof input.name === 'string' ? input.name : 'file');
       const row = files.importFile(ctx, { bytes, name, mime: storedMime(name, bytes) });
-      // pasted or dropped: where it came from is not known, so Windows treats it as from the internet
-      if (row.mime === 'application/octet-stream' || row.mime === 'application/pdf') markFile(files.filePath(ctx, row.id), '[ZoneTransfer]\r\nZoneId=3\r\n');
+      // pasted or dropped: where it came from is not known, so the system treats it as from the internet
+      if (row.mime === 'application/octet-stream' || row.mime === 'application/pdf') markDownloaded(files.filePath(ctx, row.id));
       return row;
     },
     'file.info': (input: { fileId: string }) => files.getFile(ctx, String(input?.fileId ?? '')),
@@ -313,8 +332,9 @@ function start(allowEmpty = false): void {
     const name = safeFileName(basename(path));
     const row = files.importFile(ctx, { bytes, name, mime: storedMime(name, bytes) });
     try {
-      // a downloaded file keeps Windows' own mark, so Office and SmartScreen still take care
-      markFile(files.filePath(ctx, row.id), readFileSync(`${path}:Zone.Identifier`, 'utf8'));
+      // a downloaded file keeps the system's own mark, so SmartScreen, Office and Gatekeeper still take care
+      if (process.platform === 'win32') markFile(files.filePath(ctx, row.id), readFileSync(`${path}:Zone.Identifier`, 'utf8'));
+      else if (isMac && execFileSync('/usr/bin/xattr', [path], { encoding: 'utf8' }).includes('com.apple.quarantine')) markDownloaded(files.filePath(ctx, row.id));
     } catch {
       // not a download
     }
@@ -440,7 +460,7 @@ function start(allowEmpty = false): void {
     return { factor: next };
   };
 
-  // A dialog opened or closed over the scrim: the caption strip Windows draws (minimise, maximise,
+  // A dialog opened or closed over the scrim: the strip the system draws (minimise, maximise,
   // close) is outside the page, so it is given the dimmed colour here, or it shows as a bright box.
   const dim = async (event: IpcMainInvokeEvent, input: { on?: unknown }): Promise<{ color: string }> => {
     const info = wins.get(event.sender.id);
@@ -538,7 +558,7 @@ function start(allowEmpty = false): void {
     endpoints,
     testServer: gdriveTest,
     sealer: {
-      available: () => safeStorage.isEncryptionAvailable(),
+      available: () => sealsSafely(safeStorage.isEncryptionAvailable(), process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : ''),
       seal: (text: string) => safeStorage.encryptString(text),
       open: (data: Buffer) => safeStorage.decryptString(data),
     },
@@ -742,6 +762,16 @@ function start(allowEmpty = false): void {
     void folder.autoUpload();
   }, JOBS_EVERY_MS).unref();
 
+  app.on('before-quit', () => {
+    quitting = true;
+  });
+  // A Mac or Linux PC is shutting down (Windows tells each window, see createWindow): save and quit.
+  if (process.platform !== 'win32') powerMonitor.on('shutdown', () => app.quit());
+  // a click on the Dock icon brings a minimised window back
+  app.on('activate', () => {
+    const win = firstWindow();
+    if (win?.isMinimized()) win.restore();
+  });
   app.on('window-all-closed', () => {
     closeDatabase();
     app.quit();
@@ -838,7 +868,7 @@ function storeWindow(info: WinInfo): void {
 }
 
 let currentTheme = 'light';
-/** Light, dark or follow Windows: Chromium's colour scheme and the caption-button colours follow it. */
+/** Light, dark or follow the system: Chromium's colour scheme and the caption-button colours follow it. */
 function applyTheme(theme: string): void {
   currentTheme = theme === 'dark' || theme === 'system' ? theme : 'light';
   nativeTheme.themeSource = currentTheme === 'system' ? 'system' : currentTheme === 'dark' ? 'dark' : 'light';
@@ -846,9 +876,9 @@ function applyTheme(theme: string): void {
   const c = dark ? tokens.color.dark : tokens.color;
   for (const w of wins.values()) {
     if (w.win.isDestroyed()) continue;
+    w.win.setBackgroundColor(c.bg);
     try {
       w.win.setTitleBarOverlay({ ...titleBarColours(tokens, dark, w.dimmed), height: tokens.layout['tabstrip-height'] });
-      w.win.setBackgroundColor(c.bg);
     } catch {
       // the overlay is not available on this system
     }
@@ -879,8 +909,9 @@ function createWindow(opts: { windowId: string; startPageId: string | null; rest
     show: false,
     icon: iconFile, // taskbar and Alt+Tab (the exe's own icon cannot be edited on this PC)
     backgroundColor: colours.bg,
-    // Windows draws minimise, maximise and close over our own strip, so snap layouts keep working.
+    // The system draws minimise, maximise and close over our own strip, so snap layouts keep working.
     titleBarStyle: 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 14, y: Math.round((tokens.layout['tabstrip-height'] - 14) / 2) } } : {}),
     titleBarOverlay: {
       color: colours.surface,
       symbolColor: colours.text,
@@ -972,7 +1003,7 @@ function createWindow(opts: { windowId: string; startPageId: string | null; rest
     // A window closed while others stay open leaves the session; the last one closed is what the
     // next start reopens.
     const others = [...wins.values()].filter((w) => !w.win.isDestroyed());
-    if (others.length > 0 && ctxRef) {
+    if (others.length > 0 && ctxRef && !quitting) {
       try {
         removeWindow(ctxRef, info.windowId);
       } catch (err) {
@@ -993,6 +1024,18 @@ function createWindow(opts: { windowId: string; startPageId: string | null; rest
     closer.force(win);
   });
   return info;
+}
+
+/** Marks a stored file as coming from the internet, the way this system does it (Linux has no such mark). */
+function markDownloaded(path: string): void {
+  if (process.platform === 'win32') markFile(path, '[ZoneTransfer]\r\nZoneId=3\r\n');
+  else if (isMac) {
+    try {
+      execFileSync('/usr/bin/xattr', ['-w', 'com.apple.quarantine', quarantineMark(new Date()), path]);
+    } catch {
+      // a disk without such marks
+    }
+  }
 }
 
 /** Windows' own note on a file about where it came from (an NTFS side stream; other disks have none). */

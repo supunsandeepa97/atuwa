@@ -65,6 +65,29 @@ export const test = base.extend<{ evidence: void }>({
 });
 
 /**
+ * The specs name the keys of Windows and Linux. On a Mac the same thing is done with other keys:
+ * Command for Ctrl, Command with an arrow for Home and End in a text, and a bracket for back and forward.
+ */
+function macKeys(page: Page): void {
+  const press = page.keyboard.press.bind(page.keyboard);
+  const inText: Record<string, string> = {
+    Home: 'Meta+ArrowLeft', End: 'Meta+ArrowRight', 'Shift+Home': 'Shift+Meta+ArrowLeft', 'Shift+End': 'Shift+Meta+ArrowRight',
+    'Control+Home': 'Meta+ArrowUp', 'Control+End': 'Meta+ArrowDown',
+  };
+  const other: Record<string, string> = { 'Alt+ArrowLeft': 'Meta+BracketLeft', 'Alt+ArrowRight': 'Meta+BracketRight', 'Control+y': 'Shift+Meta+z' };
+  page.keyboard.press = async (key, options) => {
+    if (inText[key] !== undefined) {
+      const typing = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        return el !== null && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+      });
+      return press(typing ? inText[key]! : key, options);
+    }
+    return press(other[key] ?? (key.endsWith('+Tab') ? key : key.replace('Control+', 'Meta+')), options);
+  };
+}
+
+/**
  * Starts the app process on a data folder, without waiting for a window. `extraEnv` adds test-only
  * switches (NOTESAPP_GDRIVE_TEST_SERVER: the fake Google of e2e\gdrive.spec.ts).
  */
@@ -75,6 +98,10 @@ export async function start(dataDir: string, extraEnv: Record<string, string> = 
   env.NOTESAPP_DATA_DIR = dataDir;
   const app = await electron.launch({ args: [...switches, APP_DIR], cwd: APP_DIR, env });
   started.add(app);
+  if (process.platform === 'darwin') {
+    app.windows().forEach(macKeys);
+    app.on('window', macKeys);
+  }
   return app;
 }
 

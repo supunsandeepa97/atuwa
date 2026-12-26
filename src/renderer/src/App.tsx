@@ -17,6 +17,7 @@ import { Sidebar } from './components/Sidebar.tsx';
 import { TabStrip } from './components/TabStrip.tsx';
 import { TrashPanel } from './components/TrashPanel.tsx';
 import { call, onEvent } from './lib/bridge.ts';
+import { isMac, mainKey } from './lib/platform.ts';
 import { resetWindowDim } from './lib/windowDim.tsx';
 import { t } from './strings/index.ts';
 import {
@@ -55,9 +56,9 @@ function NoPageOpen() {
   );
 }
 
-/** Ctrl+plus (also Ctrl+= and the number pad), Ctrl+minus, Ctrl+0: window zoom. */
+/** Ctrl+plus (also Ctrl+= and the number pad), Ctrl+minus, Ctrl+0: window zoom. Command on a Mac. */
 function zoomStep(e: KeyboardEvent): 1 | -1 | 0 | null {
-  if (!e.ctrlKey || e.altKey) return null;
+  if (!mainKey(e) || e.altKey) return null;
   if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') return 1;
   if ((e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') && !e.shiftKey) return -1;
   if ((e.key === '0' || e.code === 'Numpad0') && !e.shiftKey) return 0;
@@ -88,8 +89,14 @@ export function App() {
     // a link to a page of this app was clicked (in a page, or "open" in the little link bar)
     const offLink = onEvent('app.openPage', ({ pageId: id }) => void openPage(id));
 
+    const offSettings = onEvent('app.openSettings', () => setSettingsOpen(true));
+
     const onKey = (e: KeyboardEvent): void => {
-      const plain = e.ctrlKey && !e.shiftKey && !e.altKey;
+      const main = mainKey(e);
+      const plain = main && !e.shiftKey && !e.altKey;
+      // back and forward: Alt and an arrow; on a Mac those keys move by a word, so Command and a bracket
+      const back = isMac ? plain && e.code === 'BracketLeft' : e.altKey && !e.ctrlKey && !e.shiftKey && e.key === 'ArrowLeft';
+      const forward = isMac ? plain && e.code === 'BracketRight' : e.altKey && !e.ctrlKey && !e.shiftKey && e.key === 'ArrowRight';
       const zoom = zoomStep(e);
       if (zoom !== null) {
         e.preventDefault();
@@ -106,7 +113,7 @@ export function App() {
       } else if (plain && e.code === 'KeyT') {
         e.preventDefault();
         void newTab(null);
-      } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyT') {
+      } else if (main && e.shiftKey && !e.altKey && e.code === 'KeyT') {
         e.preventDefault();
         void reopenClosedTab();
       } else if (plain && e.code === 'KeyW') {
@@ -115,13 +122,13 @@ export function App() {
       } else if (plain && /^Digit[1-9]$/.test(e.code)) {
         e.preventDefault();
         void goToTab(Number(e.code.slice(5)));
-      } else if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      } else if (back || forward) {
         e.preventDefault();
-        void (e.key === 'ArrowLeft' ? goBack() : goForward());
+        void (back ? goBack() : goForward());
       } else if (plain && e.code === 'Backslash') {
         e.preventDefault();
         setSidebarCollapsed(!getAppState().sidebarCollapsed);
-      } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyN') {
+      } else if (main && e.shiftKey && !e.altKey && e.code === 'KeyN') {
         e.preventDefault();
         void attempt(quickNote);
       } else if (plain && e.code === 'KeyL') {
@@ -136,6 +143,7 @@ export function App() {
     return () => {
       offFlush();
       offLink();
+      offSettings();
       window.removeEventListener('keydown', onKey, true);
     };
   }, []);

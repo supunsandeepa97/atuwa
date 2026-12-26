@@ -23,6 +23,7 @@ import { blockNoteDictionary } from '../strings/editor.ts';
 import { attempt, clearJump, forgetCreatedPage, getAppState, onBeforeLeavePage, openCreatedPage, openMoveTo, openPage, peekCreatedPage, rememberTitle, mayLeavePage, saveOpenPage, setPageNotice, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
 import { copyPageLink, deleteForever, duplicatePage, pageLink, pageOfLink, restoreFromTrash, toggleFavourite, trashPage } from '../lib/pageActions.ts';
 import { paint } from '../lib/textFind.ts';
+import { mainKey } from '../lib/platform.ts';
 import { isBareAddress, listAsMarkdown, pasteKind, splitLines } from '../lib/plainPaste.ts';
 import { Backlinks } from './Backlinks.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
@@ -1051,7 +1052,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   const modalOpen = searchOpen || trashOpen;
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
-      if (!(e.ctrlKey && !e.altKey && !e.shiftKey && e.code === 'KeyF')) return;
+      if (!(mainKey(e) && !e.altKey && !e.shiftKey && e.code === 'KeyF')) return;
       if (getAppState().searchOpen || getAppState().trashOpen || document.querySelector('[data-testid="confirm-dialog"]')) return;
       e.preventDefault();
       e.stopPropagation();

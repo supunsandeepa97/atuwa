@@ -5,6 +5,7 @@ import type { DragEvent } from 'react';
 import { ArrowUpRight, GripVertical, Plus } from 'lucide-react';
 import type { Property, QueryResult, RowData, View } from '../../../../data/dbtypes.ts';
 import { call } from '../../lib/bridge.ts';
+import { mainKey } from '../../lib/platform.ts';
 import { openInNewTab, openPage } from '../../state/app.ts';
 import { t } from '../../strings/index.ts';
 import { Menu } from '../Menu.tsx';
@@ -282,7 +283,7 @@ export function TableView({ view, properties, result, title, readOnly, onShowMor
                             className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-border bg-bg px-1.5 text-xs text-muted opacity-0 hover:bg-surface-hover focus-visible:opacity-100 group-hover/row:opacity-100"
                             onClick={(e) => {
                               e.stopPropagation();
-                              void open(row, e.ctrlKey);
+                              void open(row, mainKey(e));
                             }}
                           >
                             <ArrowUpRight size={12} strokeWidth={1.75} aria-hidden="true" />

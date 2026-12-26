@@ -7,6 +7,7 @@ import type { DragEndEvent, DragMoveEvent, DragOverEvent, DragStartEvent } from 
 import { ChevronRight, ChevronsLeft, FileText, House, Table, MoreHorizontal, Plus, Search, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import type { PageSummary } from '../../../data/types.ts';
 import { call } from '../lib/bridge.ts';
+import { keys, mainKey } from '../lib/platform.ts';
 import { copyPageLink, createInside, createRowIn, duplicatePage, moveAmongSiblings, movePageTo, toggleFavourite, trashPage } from '../lib/pageActions.ts';
 import { t } from '../strings/index.ts';
 import {
@@ -234,7 +235,7 @@ export function Sidebar() {
   const menuItems = (page: PageSummary): MenuItem[] => {
     const m = t.shell.rowMenu;
     return [
-      { kind: 'action', id: 'newTab', label: t.desktop.windows.openInNewTab, shortcut: 'Ctrl+click', onRun: () => void openInNewTab(page.id) },
+      { kind: 'action', id: 'newTab', label: t.desktop.windows.openInNewTab, shortcut: keys('Ctrl+click'), onRun: () => void openInNewTab(page.id) },
       {
         kind: 'action',
         id: 'newWindow',
@@ -532,7 +533,7 @@ export function Sidebar() {
                     data-page-id={p.id}
                     aria-current={p.id === pageId ? 'page' : undefined}
                     className={`${entryClass} ${p.id === pageId ? 'bg-surface-active font-semibold text-fg' : ''}`}
-                    onClick={(e) => void (e.ctrlKey ? openInNewTab(p.id) : openPage(p.id))}
+                    onClick={(e) => void (mainKey(e) ? openInNewTab(p.id) : openPage(p.id))}
                     onAuxClick={(e) => {
                       if (e.button === 1) void openInNewTab(p.id);
                     }}
@@ -722,7 +723,7 @@ function TreeRow({ row, active, isOpen, tabStop, renaming, dragging, drop, onFoc
       onClick={(e) => {
         if (renaming) return;
         // Ctrl+click opens the page in a new tab, behind the current one
-        if (e.ctrlKey) void openInNewTab(page.id);
+        if (mainKey(e)) void openInNewTab(page.id);
         else void openPage(page.id);
       }}
       onContextMenu={(e) => {

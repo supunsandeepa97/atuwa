@@ -9,6 +9,7 @@ import { readNumber } from '../../../../data/dbrules.ts';
 import { formatDateValue, formatNumber, formatTimestamp } from '../../../../data/display.ts';
 import type { InlineNode } from '../../../../data/types.ts';
 import { call } from '../../lib/bridge.ts';
+import { mainKey } from '../../lib/platform.ts';
 import { useCommitBeforeLeave } from '../../state/app.ts';
 import { t } from '../../strings/index.ts';
 import { Popover } from './Popover.tsx';
@@ -277,7 +278,7 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (e.target !== e.currentTarget || editing) return;
     const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
-    if (onOpen && e.key === 'Enter' && e.ctrlKey && !e.altKey && !e.shiftKey) {
+    if (onOpen && e.key === 'Enter' && mainKey(e) && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       e.stopPropagation();
       onOpen();
@@ -327,7 +328,7 @@ export function Cell({ prop, row, onSave, onMove, onOpen, onMenu, extra, tabInde
   const onClick = (e: React.MouseEvent): void => {
     if (!editable || editing) return;
     if ((e.target as HTMLElement).closest('button, a')) return;
-    if (e.ctrlKey && address !== null) {
+    if (mainKey(e) && address !== null) {
       openAddress();
       return;
     }

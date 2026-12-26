@@ -1,6 +1,7 @@
 // Labels of the block editor (English): our own wording for every menu BlockNote draws, plus the
 // labels of our own blocks and menus. `blockNoteDictionary()` turns them into the dictionary
 // BlockNote takes, so the slash menu, toolbars, colour picker and block menu all read from here.
+import { isMac, keys } from '../lib/platform.ts';
 import { en as bnEn } from '@blocknote/core/locales';
 import { locales as columnLocales } from '@blocknote/xl-multi-column';
 
@@ -229,13 +230,13 @@ export function blockNoteDictionary(): typeof bnEn & Record<string, unknown> {
     color_picker: { text_title: 'Text colour', background_title: 'Highlight', colors: colours },
     formatting_toolbar: {
       ...bnEn.formatting_toolbar,
-      bold: { tooltip: 'Bold', secondary_tooltip: 'Ctrl+B' },
-      italic: { tooltip: 'Italic', secondary_tooltip: 'Ctrl+I' },
-      underline: { tooltip: 'Underline', secondary_tooltip: 'Ctrl+U' },
-      strike: { tooltip: 'Strike through', secondary_tooltip: 'Ctrl+Shift+S' },
-      code: { tooltip: 'Inline code', secondary_tooltip: 'Ctrl+E' },
+      bold: { tooltip: 'Bold', secondary_tooltip: keys('Ctrl+B') },
+      italic: { tooltip: 'Italic', secondary_tooltip: keys('Ctrl+I') },
+      underline: { tooltip: 'Underline', secondary_tooltip: keys('Ctrl+U') },
+      strike: { tooltip: 'Strike through', secondary_tooltip: keys('Ctrl+Shift+S') },
+      code: { tooltip: 'Inline code', secondary_tooltip: keys('Ctrl+E') },
       colors: { tooltip: 'Colour' },
-      link: { tooltip: 'Add a link', secondary_tooltip: 'Ctrl+K' },
+      link: { tooltip: 'Add a link', secondary_tooltip: keys('Ctrl+K') },
       nest: { tooltip: 'Indent', secondary_tooltip: 'Tab' },
       unnest: { tooltip: 'Outdent', secondary_tooltip: 'Shift+Tab' },
       align_left: { tooltip: 'Align left' },
@@ -250,7 +251,7 @@ export function blockNoteDictionary(): typeof bnEn & Record<string, unknown> {
       open: { tooltip: 'Open the link' },
       form: { title_placeholder: 'Link text', url_placeholder: 'Web address' },
     },
-    generic: { ...bnEn.generic, loading: 'Loading', load_more: 'Show more', ctrl_shortcut: 'Ctrl', form_submit: 'Done' },
+    generic: { ...bnEn.generic, loading: 'Loading', load_more: 'Show more', ctrl_shortcut: isMac ? '⌘' : 'Ctrl', form_submit: 'Done' },
     multi_column: {
       ...columnLocales.en,
       slash_menu: {

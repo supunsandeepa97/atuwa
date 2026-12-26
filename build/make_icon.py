@@ -1,4 +1,4 @@
-"""Generates build/icon.png (512), build/icon-256.png and build/icon.ico (16..256) for Atuwa.
+"""Generates build/icon.png (512), build/icon-256.png, build/icon-mac.png (1024) and build/icon.ico (16..256) for Atuwa.
 The mark: a round store with one grain of rice kept inside. Our own shapes."""
 import os
 from PIL import Image, ImageDraw
@@ -31,6 +31,10 @@ big = icon(92, 40)
 small = icon(80, 54)  # fuller grain so it survives at 16 and 24 px
 big.resize((512, 512), Image.LANCZOS).save(os.path.join(HERE, "icon.png"))
 big.resize((256, 256), Image.LANCZOS).save(os.path.join(HERE, "icon-256.png"))
+# a Mac icon leaves a margin around a rounder shape, so it lines up with the others in the Dock
+mac = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+mac.alpha_composite(big.resize((824, 824), Image.LANCZOS), (100, 100))
+mac.save(os.path.join(HERE, "icon-mac.png"))
 sizes = [16, 24, 32, 48, 64, 128, 256]
 frames = [(small if n <= 24 else big).resize((n, n), Image.LANCZOS) for n in sizes]
 frames[-1].save(os.path.join(HERE, "icon.ico"), sizes=[(n, n) for n in sizes], append_images=frames[:-1])

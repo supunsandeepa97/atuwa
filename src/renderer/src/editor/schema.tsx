@@ -10,6 +10,7 @@ import 'katex/dist/katex.min.css';
 import { FileText, Table } from 'lucide-react';
 import { labelOf, openInNewTab, openPage, UNTITLED, useCommitBeforeLeave, usePageLabel } from '../state/app.ts';
 import { t } from '../strings/index.ts';
+import { mainKey } from '../lib/platform.ts';
 import { audioBlock, bookmarkBlock, fileBlock, imageBlock, linkToPageBlock, pdfBlock, videoBlock } from './media.tsx';
 import { DatabaseView } from '../components/database/DatabaseView.tsx';
 
@@ -44,7 +45,7 @@ export const childPageBlock = createReactBlockSpec(
         data-testid="child-page-block"
         data-page-id={block.props.pageId}
         className="flex w-full items-center gap-1 rounded-sm px-1 py-0.5 text-left font-medium text-fg underline decoration-border underline-offset-4 hover:bg-surface-hover"
-        onClick={(e) => void (e.ctrlKey ? openInNewTab(block.props.pageId) : openPage(block.props.pageId))}
+        onClick={(e) => void (mainKey(e) ? openInNewTab(block.props.pageId) : openPage(block.props.pageId))}
         onAuxClick={(e) => {
           if (e.button === 1) void openInNewTab(block.props.pageId);
         }}
@@ -94,7 +95,7 @@ export const pageMention = createReactInlineContentSpec(
           const label = labelOf(inlineContent.props.pageId);
           // a mention of a page that is gone or in the trash is not a link
           if (label && (!label.exists || label.trashed)) return;
-          void (e.ctrlKey ? openInNewTab(inlineContent.props.pageId) : openPage(inlineContent.props.pageId));
+          void (mainKey(e) ? openInNewTab(inlineContent.props.pageId) : openPage(inlineContent.props.pageId));
         }}
       >
         <PageName pageId={inlineContent.props.pageId} />

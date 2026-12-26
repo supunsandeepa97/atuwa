@@ -1,6 +1,8 @@
 // Labels of the window, sidebar, search window and page frame (English).
 // Filled in by moving every literal label out of App.tsx, Sidebar.tsx, SearchDialog.tsx,
 // state/app.ts and PageView.tsx's frame.
+import { keys } from '../lib/platform.ts';
+
 export const shellEn = {
   untitled: 'Untitled',
   app: {
@@ -20,7 +22,7 @@ export const shellEn = {
     landmark: 'Sidebar',
     fallbackError: 'Something went wrong.',
     search: 'Search',
-    searchShortcut: 'Ctrl+P',
+    searchShortcut: keys('Ctrl+P'),
     newPage: 'New page',
     pagesHeading: 'Pages',
     emptyTitle: 'No pages yet',
@@ -37,7 +39,7 @@ export const shellEn = {
     rowMenu: (label: string) => `More actions for ${label}`,
     renameLabel: 'New name for the page',
     hide: 'Hide sidebar',
-    hideShortcut: 'Ctrl+\\',
+    hideShortcut: keys('Ctrl+\\'),
     show: 'Show sidebar',
     resize: 'Sidebar width',
     moved: (title: string, parent: string | null) => (parent === null ? `Moved ${title} to the top level` : `Moved ${title} under ${parent}`),
@@ -94,9 +96,9 @@ export const shellEn = {
   topBar: {
     label: 'Page',
     back: 'Back',
-    backShortcut: 'Alt+Left',
+    backShortcut: keys('Alt+Left'),
     forward: 'Forward',
-    forwardShortcut: 'Alt+Right',
+    forwardShortcut: keys('Alt+Right'),
     breadcrumb: 'Breadcrumb',
     hiddenParents: 'Show the hidden parent pages',
     favouriteOn: 'Add to favourites',
@@ -108,7 +110,7 @@ export const shellEn = {
     favouriteOn: 'Add to favourites',
     favouriteOff: 'Remove from favourites',
     copyLink: 'Copy link',
-    copyLinkShortcut: 'Ctrl+L',
+    copyLinkShortcut: keys('Ctrl+L'),
     duplicate: 'Duplicate',
     moveTo: 'Move to',
     styleGroup: 'Page style',
@@ -151,7 +153,7 @@ export const shellEn = {
   },
   quickNote: {
     holder: 'Quick notes',
-    shortcut: 'Ctrl+Shift+N',
+    shortcut: keys('Ctrl+Shift+N'),
   },
   search: {
     fallbackError: 'Something went wrong.',

@@ -24,7 +24,9 @@
     "test:e2e": "electron-vite build && playwright test",
     "dist": "electron-vite build && electron-builder --win nsis",
     "dist:dir": "electron-vite build && electron-builder --win --dir",
-    "notices": "node scripts/notices.mjs"
+    "notices": "node scripts/notices.mjs",
+    "dist:mac": "electron-vite build && electron-builder --mac",
+    "dist:linux": "electron-vite build && electron-builder --linux"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
@@ -88,7 +90,12 @@
       ],
       "icon": "build/icon.ico",
       "signAndEditExecutable": false,
-      "forceCodeSigning": false
+      "forceCodeSigning": false,
+      "extraFiles": [
+        "LICENSE",
+        "THIRD-PARTY-NOTICES.txt"
+      ],
+      "artifactName": "Atuwa-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -100,11 +107,46 @@
       "createStartMenuShortcut": true
     },
     "copyright": "Copyright (c) 2026 Atuwa contributors. GPL-3.0-or-later.",
-    "extraFiles": [
-      "LICENSE",
-      "THIRD-PARTY-NOTICES.txt"
-    ],
     "publish": null,
-    "artifactName": "Atuwa-Setup-${version}.${ext}"
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "build/icon-mac.png",
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Atuwa-${version}-mac-${arch}.${ext}",
+      "extraResources": [
+        "LICENSE",
+        "THIRD-PARTY-NOTICES.txt",
+        {
+          "from": "node_modules/electron/dist/LICENSES.chromium.html",
+          "to": "LICENSES.chromium.html"
+        },
+        {
+          "from": "node_modules/electron/dist/LICENSE",
+          "to": "LICENSE.electron.txt"
+        }
+      ]
+    },
+    "linux": {
+      "target": [
+        "deb",
+        "rpm"
+      ],
+      "icon": "build/icon.png",
+      "category": "Office",
+      "executableName": "atuwa",
+      "maintainer": "Atuwa contributors <210560026+supunsandeepa97@users.noreply.github.com>",
+      "vendor": "Atuwa contributors",
+      "synopsis": "Notes and databases kept on your own computer",
+      "artifactName": "Atuwa-${version}-linux-${arch}.${ext}",
+      "extraFiles": [
+        "LICENSE",
+        "THIRD-PARTY-NOTICES.txt"
+      ]
+    }
   }
 }

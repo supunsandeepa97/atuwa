@@ -1,4 +1,6 @@
 // Labels for the M5 desktop parts: tab strip, settings window, backups, several windows.
+import { keys, systemName } from '../lib/platform.ts';
+
 export const desktopEn = {
   tabs: {
     listLabel: 'Open pages',
@@ -30,11 +32,11 @@ export const desktopEn = {
       label: 'Colour scheme',
       light: 'Light',
       dark: 'Dark',
-      system: 'Same as Windows',
+      system: `Same as ${systemName}`,
     },
     textSize: {
       label: 'Reading text size',
-      help: 'Changes the size of page text only. Ctrl+plus and Ctrl+minus zoom the whole window.',
+      help: `Changes the size of page text only. ${keys('Ctrl+plus')} and ${keys('Ctrl+minus')} zoom the whole window.`,
       small: 'Small',
       default: 'Normal',
       large: 'Large',

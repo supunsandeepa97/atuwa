@@ -1,6 +1,7 @@
 // The backup jobs for Google Drive and for a folder the person picks (folder.ts): connect, passphrase, upload a backup copy, prune, list, restore.
 // Pure Node: Electron (safeStorage, the browser, the window reload) is passed in through deps, so
 // `node --test` runs all of it against the fake server.
+import { noSafeHint, systemName } from '../system.ts';
 import { createHmac, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -33,7 +34,7 @@ export class GDriveError extends Error {
 }
 
 export const MESSAGES = {
-  noSealer: 'Windows cannot protect the Google sign-in on this PC, so Google Drive backup cannot be switched on.',
+  noSealer: `${systemName()} cannot protect the Google sign-in on this computer, so Google Drive backup cannot be switched on.${noSafeHint()}`,
   noClientId: 'Paste the client ID from your Google Cloud project first.',
   notConnected: 'Google Drive is not connected.',
   reconnect: 'Google refused the saved sign-in. Press Connect to sign in again.',
@@ -54,7 +55,7 @@ export const MESSAGES = {
 /** The same words for the backup to a folder. */
 export const FOLDER_MESSAGES: Record<keyof typeof MESSAGES, string> = {
   ...MESSAGES,
-  noSealer: 'Windows cannot protect the backup key on this PC, so backup to a folder cannot be switched on.',
+  noSealer: `${systemName()} cannot protect the backup key on this computer, so backup to a folder cannot be switched on.${noSafeHint()}`,
   notConnected: 'No backup folder is chosen.',
   busy: 'The backup folder is busy with another job. Try again in a moment.',
   offline: 'The backup folder cannot be reached. If it is on a USB stick or a network drive, connect it. The app will try again later.',

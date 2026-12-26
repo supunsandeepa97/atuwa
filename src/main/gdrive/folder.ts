@@ -8,6 +8,7 @@
 //
 // What Drive keeps as properties is in the names, so no second file can go missing. A file is written
 // under a temporary name and renamed when whole: a stick pulled out half way leaves no broken copy.
+import { systemName } from '../system.ts';
 import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -40,7 +41,7 @@ function failure(err: unknown): DriveError {
   if (err instanceof DriveError) return err;
   const code = (err as NodeJS.ErrnoException | null)?.code ?? '';
   if (code === 'ENOSPC' || code === 'EDQUOT') return new DriveError('http', 'The backup folder is full. Make some room there.');
-  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return new DriveError('http', 'Windows does not let Atuwa write in the backup folder.');
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return new DriveError('http', `${systemName()} does not let Atuwa write in the backup folder.`);
   if (code === 'EBUSY') return new DriveError('http', 'Another program is using the backup folder.');
   return new DriveError('offline', GONE);
 }

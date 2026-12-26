@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, ChevronsRight } from 'lucide-react';
 import type { PageSummary } from '../../../data/types.ts';
 import { call } from '../lib/bridge.ts';
 import { t } from '../strings/index.ts';
+import { isMac } from '../lib/platform.ts';
 import { goBack, goForward, openPage, setSidebarCollapsed, UNTITLED, useAppState } from '../state/app.ts';
 import { Menu } from './Menu.tsx';
 
@@ -63,10 +64,10 @@ export function PageTopBar({ pageId, children }: { pageId: string | null; childr
           <ChevronsRight size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       ) : null}
-      <button type="button" data-testid="nav-back" aria-label={tb.back} aria-keyshortcuts="Alt+ArrowLeft" title={`${tb.back} (${tb.backShortcut})`} disabled={back.length === 0} className={iconBtn} onClick={() => void goBack()}>
+      <button type="button" data-testid="nav-back" aria-label={tb.back} aria-keyshortcuts={isMac ? 'Meta+[' : 'Alt+ArrowLeft'} title={`${tb.back} (${tb.backShortcut})`} disabled={back.length === 0} className={iconBtn} onClick={() => void goBack()}>
         <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
-      <button type="button" data-testid="nav-forward" aria-label={tb.forward} aria-keyshortcuts="Alt+ArrowRight" title={`${tb.forward} (${tb.forwardShortcut})`} disabled={forward.length === 0} className={iconBtn} onClick={() => void goForward()}>
+      <button type="button" data-testid="nav-forward" aria-label={tb.forward} aria-keyshortcuts={isMac ? 'Meta+]' : 'Alt+ArrowRight'} title={`${tb.forward} (${tb.forwardShortcut})`} disabled={forward.length === 0} className={iconBtn} onClick={() => void goForward()}>
         <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
 

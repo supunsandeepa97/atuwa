@@ -86,7 +86,10 @@ const RISKY = new Set([
   '.msix', '.msixbundle', '.appx', '.appxbundle', '.iso', '.img', '.vhd', '.vhdx', '.cab', '.ocx', '.drv', '.job', '.search-ms', '.website',
   '.rdp', '.xll', '.xla', '.xlam', '.wll', '.ppam', '.ppa', '.docm', '.dotm', '.xlsm', '.xltm', '.xlsb', '.pptm', '.potm', '.ppsm', '.sldm', '.slk', '.iqy', '.oqy',
   '.dqy', '.rqy', '.odc', '.theme', '.themepack', '.deskthemepack', '.wsb', '.pyzw', '.pyx', '.msu', '.vsix', '.ppkg', '.mst', '.ade', '.adp', '.mde', '.accde',
-  '.mdb', '.accdb', '.shb', '.shs', '.grp', '.prf', '.crt', '.cer', '.der', '.p7b', '.pfx', '.one', '.onepkg', '.wim', '.desklink', '.mapimail', '.csh', '.ksh', '.bash', '.appinstaller', '.air', '.xpi', '.crx',
+  '.mdb', '.accdb', '.shb', '.shs', '.grp', '.prf', '.crt', '.cer', '.der', '.p7b', '.pfx', '.one', '.onepkg', '.wim', '.desklink', '.mapimail', '.csh', '.ksh', '.zsh', '.fish', '.bash', '.appinstaller', '.air', '.xpi', '.crx',
+  // macOS and Linux
+  '.app', '.command', '.tool', '.terminal', '.pkg', '.mpkg', '.dmg', '.sparsebundle', '.workflow', '.action', '.scpt', '.scptd', '.applescript', '.prefpane',
+  '.mobileconfig', '.webloc', '.inetloc', '.fileloc', '.desktop', '.appimage', '.deb', '.rpm', '.run', '.flatpakref', '.flatpak', '.snap', '.so', '.dylib',
 ]);
 
 export function isRiskyToOpen(name: string): boolean {

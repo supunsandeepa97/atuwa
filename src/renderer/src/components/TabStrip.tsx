@@ -1,5 +1,5 @@
-// The strip at the top of the window: the tabs of this window and the new-tab button. Windows draws
-// its three caption buttons over the right end.
+// The strip at the top of the window: the tabs of this window and the new-tab button. The system draws
+// its three window buttons over one end: the right on Windows, the left on a Mac, either on Linux.
 import { useEffect, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import { FileText, House, Plus, Table, X } from 'lucide-react';
@@ -7,6 +7,13 @@ import { t } from '../strings/index.ts';
 import { closeTab, HOME, newTab, switchTab, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
 import type { Tab } from '../state/app.ts';
 import { BrandIcon } from './BrandMark.tsx';
+import { SYSTEM } from '../lib/platform.ts';
+
+/** Room for the window buttons. Mac and Linux say where theirs are (and that a full-screen Mac has none). */
+const ROOM =
+  SYSTEM === 'windows'
+    ? 'ps-2 pe-[calc(var(--tk-caption-button-width)*3+var(--tk-space-8))]'
+    : 'pl-[calc(env(titlebar-area-x,0px)+var(--tk-space-8))] pr-[calc(100vw-env(titlebar-area-x,0px)-env(titlebar-area-width,100vw)+var(--tk-space-8))]';
 
 function useTabTitle(tab: Tab): { title: string; icon: string | null; isDatabase?: boolean } {
   const label = usePageLabel(tab.place !== null && tab.place !== HOME ? tab.place : '');
@@ -101,7 +108,7 @@ export function TabStrip() {
   return (
     <header
       data-testid="window-strip"
-      className="app-drag flex h-(--tk-tabstrip-height) shrink-0 items-center gap-1 border-b border-border bg-surface ps-2 pe-[calc(var(--tk-caption-button-width)*3+var(--tk-space-8))] text-sm text-muted"
+      className={`app-drag flex h-(--tk-tabstrip-height) shrink-0 items-center gap-1 border-b border-border bg-surface ${ROOM} text-sm text-muted`}
     >
       <span className="flex h-full shrink-0 items-center pe-1.5 ps-1" title={t.shell.app.name} data-testid="strip-logo">
         <BrandIcon size={20} />

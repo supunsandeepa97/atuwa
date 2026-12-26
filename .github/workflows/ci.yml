@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, mac-linux]
   pull_request:
 permissions:
   contents: read
@@ -10,7 +10,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,13 +27,24 @@ jobs:
       - run: npm run test:unit
       - run: node scripts/notices.mjs --check
       - run: python design/build_tokens.py --check
+        if: runner.os == 'Windows'
   e2e:
-    runs-on: windows-latest
-    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest]
+        of: [8]
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        include:
+          - { os: ubuntu-latest, of: 4, shard: 1 }
+          - { os: ubuntu-latest, of: 4, shard: 2 }
+          - { os: ubuntu-latest, of: 4, shard: 3 }
+          - { os: ubuntu-latest, of: 4, shard: 4 }
+          - { os: macos-latest, of: 3, shard: 1 }
+          - { os: macos-latest, of: 3, shard: 2 }
+          - { os: macos-latest, of: 3, shard: 3 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -39,7 +54,19 @@ jobs:
       - run: npx install-electron
       - run: npx electron-vite build
       # the speed test measures this machine, so it is only run by hand
-      - run: npx playwright test --grep-invert "speed budget" --shard ${{ matrix.shard }}/8
+      - if: runner.os != 'Linux'
+        run: npx playwright test --grep-invert "speed budget" --shard ${{ matrix.shard }}/${{ matrix.of }}
+      # a screen, a window manager and a password store, as a Linux desktop has
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb openbox gnome-keyring libsecret-1-0 dbus-x11 fonts-noto-color-emoji fonts-noto-core >/dev/null
+          # Ubuntu blocks the sandbox of programs that were not installed from a package
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c '
+            openbox & 
+            echo test | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            XDG_CURRENT_DESKTOP=GNOME npx playwright test --grep-invert "speed budget" --shard ${{ matrix.shard }}/${{ matrix.of }}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
-        with: { name: 'e2e-results-${{ matrix.shard }}', path: e2e/.results, include-hidden-files: true, if-no-files-found: ignore }
+        with: { name: 'e2e-results-${{ runner.os }}-${{ matrix.shard }}', path: e2e/.results, include-hidden-files: true, if-no-files-found: ignore }
