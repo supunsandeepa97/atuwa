@@ -5,6 +5,8 @@ import type { Page } from '../../../data/types.ts';
 import { call, isCommandError, onEvent } from '../lib/bridge.ts';
 import { t } from '../strings/index.ts';
 
+export type ExchangeAsk = ({ kind: 'export'; pageId: string | null } | { kind: 'import'; from: 'folder' | 'file' }) & { seq: number };
+
 export interface AppState {
   /** The page shown in the window, or null when none is open. */
   pageId: string | null;
@@ -39,6 +41,8 @@ export interface AppState {
   /** This window's id in the stored session (null until the main process answered). */
   windowId: string | null;
   settingsOpen: boolean;
+  /** The export and import window: what it was opened for. */
+  exchange: ExchangeAsk | null;
   /** Set while "Leave and lose changes?" is on screen; called with the answer. */
   leaveAsk: ((leave: boolean) => void) | null;
 }
@@ -75,6 +79,7 @@ let state: AppState = {
   activeTab: 'tab-1',
   windowId: null,
   settingsOpen: false,
+  exchange: null,
   leaveAsk: null,
 };
 const listeners = new Set<() => void>();
@@ -401,6 +406,13 @@ export const UNTITLED: string = t.shell.untitled;
 
 export function setSettingsOpen(open: boolean): void {
   set({ settingsOpen: open, searchOpen: open ? false : state.searchOpen, trashOpen: open ? false : state.trashOpen });
+}
+
+let exchangeSeq = 0;
+/** Opens the export or import window (null closes it). `pageId` null: export every page. */
+export function setExchange(ask: { kind: 'export'; pageId: string | null } | { kind: 'import'; from: 'folder' | 'file' } | null): void {
+  exchangeSeq += 1;
+  set({ exchange: ask === null ? null : { ...ask, seq: exchangeSeq }, settingsOpen: false, searchOpen: false, trashOpen: false });
 }
 
 // ----- tabs -----

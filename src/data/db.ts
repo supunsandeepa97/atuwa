@@ -29,6 +29,11 @@ export const MIGRATIONS: Migration[] = [
     name: 'search: whole words in every script',
     file: fileURLToPath(new URL('../../schema/003_search_scripts.sql', import.meta.url)),
   },
+  {
+    version: 4,
+    name: 'page history',
+    file: fileURLToPath(new URL('../../schema/004_history.sql', import.meta.url)),
+  },
 ];
 
 export interface OpenOptions {

@@ -6,6 +6,7 @@
 import { shellEn } from './shell.ts';
 import { editorEn } from './editor.ts';
 import { desktopEn } from './desktop.ts';
+import { exchangeEn } from './exchange.ts';
 import { databasesEn } from './databases.ts';
 import { folderBackupEn, gdriveEn } from './gdrive.ts';
 
@@ -14,6 +15,7 @@ export const strings = {
   editor: editorEn,
   desktop: desktopEn,
   db: databasesEn,
+  exchange: exchangeEn,
   gdrive: gdriveEn,
   folderBackup: folderBackupEn,
 };

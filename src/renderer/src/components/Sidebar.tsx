@@ -18,6 +18,7 @@ import {
   rememberTitle,
   saveOpenPage,
   setSearchOpen,
+  setExchange,
   setSettingsOpen,
   setSidebarCollapsed,
   setSidebarWidth,
@@ -28,6 +29,7 @@ import {
   useAppState,
 } from '../state/app.ts';
 import { Menu } from './Menu.tsx';
+import { UpdateNotice } from './UpdateNotice.tsx';
 import type { MenuItem } from './Menu.tsx';
 
 interface Row {
@@ -274,6 +276,7 @@ export function Sidebar() {
       { kind: 'action', id: 'moveDown', label: m.moveDown, shortcut: 'Alt+Shift+Down', onRun: () => void reorder(page, 1) },
       { kind: 'action', id: 'moveTo', label: m.moveTo, onRun: () => openMoveTo(page.id) },
       { kind: 'action', id: 'copyLink', label: m.copyLink, onRun: () => void act(() => copyPageLink(page.id)) },
+      { kind: 'action', id: 'export', label: t.exchange.exporting.menu, onRun: () => setExchange({ kind: 'export', pageId: page.id }) },
       { kind: 'separator' },
       {
         kind: 'action',
@@ -635,6 +638,7 @@ export function Sidebar() {
       </div>
 
       <div className="shrink-0 border-t border-border pt-1">
+        <UpdateNotice />
         <button
           type="button"
           data-testid="open-trash"

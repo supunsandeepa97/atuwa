@@ -3,6 +3,7 @@
 import type { Commands } from '../data/commands.ts';
 import type { DataErrorCode } from '../data/errors.ts';
 import type { FileRow } from '../data/types.ts';
+import type { ImportReport } from '../main/exchange/runImport.ts';
 
 /** The address scheme the main process serves stored pictures on: notesfile://file/<fileId>. */
 export const FILE_SCHEME = 'notesfile';
@@ -60,6 +61,22 @@ export interface ShellCommands {
   /** Restores a backup by its name (from backup.list): fresh backup first, then swap, then every window reloads. Async. */
   'backup.restore': (input: { name: string }) => null;
 
+  /**
+   * Asks for a folder and writes pages into it: one page (with what is inside it, if asked), or all
+   * of them (`pageId` null). Null when the dialog was cancelled. Async.
+   */
+  'export.run': (input: { pageId: string | null; withSubPages: boolean; format: 'markdown' | 'html' | 'pdf' }) => ExportDone | null;
+  /** Shows the last export in the system's file window. Async. */
+  'export.reveal': () => null;
+  /** Asks for a folder or file and makes pages of it; null when the dialog was cancelled. Async. */
+  'import.run': (input: { from: 'folder' | 'file'; names: { title: string; tags: string; view: string } }) => ImportReport | null;
+  /** Stops the running import or export at the next file. Async. */
+  'exchange.stop': () => null;
+  /** The version of a newer release, or null when there is none or the check is switched off. Async. */
+  'update.status': () => { version: string | null };
+  /** Opens Atuwa's download page in the browser. Async. */
+  'update.open': () => null;
+
   // Google Drive backup. Off until the user connects. All
   // network calls are made by the main process; the window only sees these answers. All async.
   'gdrive.status': () => GDriveStatus;
@@ -92,6 +109,15 @@ export interface ShellCommands {
   'folder.backupNow': () => { name: string; pruned: number; skippedFiles: number };
   'folder.list': () => GDriveCopy[];
   'folder.restore': (input: { fileId: string }) => { missingFiles: number };
+}
+
+export interface ExportDone {
+  /** The name of the file or folder that was written. */
+  name: string;
+  pages: number;
+  files: number;
+  /** Stored files that are not on this disk any more. */
+  missing: string[];
 }
 
 export type GDriveKeyState = 'none' | 'needs-set' | 'needs-unlock' | 'ready';
@@ -167,6 +193,10 @@ export interface AppEvents {
   'database.changed': { databaseIds: string[] };
   /** A Google Drive or backup folder job started or ended, or its state changed: an open Settings asks gdrive.status. */
   'gdrive.changed': Record<string, never>;
+  /** How far the running import or export is (only the window that started it is told). */
+  'exchange.progress': { done: number; total: number };
+  /** The check for a newer version has an answer. */
+  'update.changed': Record<string, never>;
 }
 export type AppEventName = keyof AppEvents;
 
@@ -182,4 +212,4 @@ export interface NotesBridge {
 export const IPC_COMMAND = 'notes:cmd';
 export const IPC_EVENT = 'notes:event';
 export const IPC_FLUSHED = 'notes:flushed';
-export const EVENT_NAMES: readonly AppEventName[] = ['page.changed', 'tree.changed', 'trash.changed', 'app.openPage', 'app.openSettings', 'app.flush', 'settings.changed', 'database.changed', 'gdrive.changed'];
+export const EVENT_NAMES: readonly AppEventName[] = ['page.changed', 'tree.changed', 'trash.changed', 'app.openPage', 'app.openSettings', 'app.flush', 'settings.changed', 'database.changed', 'gdrive.changed', 'exchange.progress', 'update.changed'];

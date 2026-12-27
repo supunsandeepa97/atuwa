@@ -8,6 +8,7 @@ import { Home } from './components/Home.tsx';
 import { MoveToDialog } from './components/MoveToDialog.tsx';
 import { AppNotice } from './components/AppNotice.tsx';
 import { PageTopBar } from './components/PageTopBar.tsx';
+import { ExchangeDialog } from './components/ExchangeDialog.tsx';
 import { PageView } from './components/PageView.tsx';
 import { copyPageLink, quickNote } from './lib/pageActions.ts';
 import { loadPrefs } from './lib/prefs.ts';
@@ -175,6 +176,7 @@ export function App() {
       <TrashPanel />
       <MoveToDialog />
       <SettingsDialog />
+      <ExchangeDialog />
       <AppNotice />
       {leaveAsk !== null ? (
         <ConfirmDialog

@@ -8,13 +8,13 @@ import { call } from '../lib/bridge.ts';
 import { setStartup, setTextSize, setTheme, STARTUPS, TEXT_SIZES, THEMES, usePrefs } from '../lib/prefs.ts';
 import { BrandMark } from './BrandMark.tsx';
 import { t } from '../strings/index.ts';
-import { attempt, saveOpenPage, saveSession, setSettingsOpen, useAppState } from '../state/app.ts';
+import { attempt, saveOpenPage, saveSession, setExchange, setSettingsOpen, useAppState } from '../state/app.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { WindowDim } from '../lib/windowDim.tsx';
 import { BackupPlaces } from './BackupPlaces.tsx';
 
-type Section = 'appearance' | 'startup' | 'backups' | 'search' | 'about';
-const SECTIONS: Section[] = ['appearance', 'startup', 'backups', 'search', 'about'];
+type Section = 'appearance' | 'startup' | 'backups' | 'exchange' | 'search' | 'about';
+const SECTIONS: Section[] = ['appearance', 'startup', 'backups', 'exchange', 'search', 'about'];
 
 /** Segmented control: a radiogroup, one tab stop, Left and Right pick at once. */
 function Segmented<T extends string>({ label, value, options, onPick, testId }: {
@@ -291,6 +291,72 @@ function SearchIndex() {
   );
 }
 
+function Exchange() {
+  const s = t.exchange.settings;
+  return (
+    <>
+      <Row>
+        <span className="text-sm text-fg">{s.importLabel}</span>
+        <p className="text-xs text-faint">{s.importHelp}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={buttonClass} data-testid="import-file" onClick={() => setExchange({ kind: 'import', from: 'file' })}>
+            {s.importFile}
+          </button>
+          <button type="button" className={buttonClass} data-testid="import-folder" onClick={() => setExchange({ kind: 'import', from: 'folder' })}>
+            {s.importFolder}
+          </button>
+        </div>
+      </Row>
+      <Row>
+        <span className="text-sm text-fg">{s.exportLabel}</span>
+        <p className="text-xs text-faint">{s.exportHelp}</p>
+        <button type="button" className={buttonClass} data-testid="export-all" onClick={() => setExchange({ kind: 'export', pageId: null })}>
+          {s.exportAll}
+        </button>
+      </Row>
+    </>
+  );
+}
+
+/** The switch for the daily look at whether there is a newer version. */
+function UpdateCheck() {
+  const s = t.exchange.update;
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    call('settings.get', { key: 'updates.check', fallback: true })
+      .then((v) => {
+        if (alive) setOn(v !== false);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return (
+    <Row>
+      <label className="flex cursor-pointer items-center gap-2 text-sm text-fg">
+        <input
+          type="checkbox"
+          data-testid="update-check"
+          className="accent-(--tk-accent)"
+          checked={on ?? false}
+          disabled={on === null}
+          onChange={(e) => {
+            const next = e.target.checked;
+            void attempt(async () => {
+              await call('settings.set', { key: 'updates.check', value: next });
+              setOn(next);
+            });
+          }}
+        />
+        {s.setting}
+      </label>
+      <p className="text-xs text-faint">{s.help}</p>
+    </Row>
+  );
+}
+
 function About() {
   const s = t.desktop.settings.about;
   const [info, setInfo] = useState<{ version: string; dataDir: string; databaseBytes: number } | null>(null);
@@ -308,6 +374,7 @@ function About() {
     </div>
   );
   return (
+    <>
     <Row>
       <h3 className="m-0 flex items-center gap-2 text-lg text-fg" data-testid="about-name">
         <BrandMark size={24} />
@@ -321,6 +388,8 @@ function About() {
         {item(s.source, s.sourceUrl, 'about-source')}
       </dl>
     </Row>
+    <UpdateCheck />
+    </>
   );
 }
 
@@ -417,6 +486,7 @@ function SettingsWindow() {
             {section === 'appearance' ? <Appearance /> : null}
             {section === 'startup' ? <Startup /> : null}
             {section === 'backups' ? <Backups /> : null}
+            {section === 'exchange' ? <Exchange /> : null}
             {section === 'search' ? <SearchIndex /> : null}
             {section === 'about' ? <About /> : null}
           </div>

@@ -43,7 +43,7 @@ sudo apt install ./Atuwa-*-linux-amd64.deb     # Ubuntu, Debian, Mint
 sudo dnf install ./Atuwa-*-linux-x86_64.rpm    # Fedora
 ```
 
-Atuwa doesn't update itself. To update, install the newer version over the old one; on a Mac or Linux, quit Atuwa first. Your notes stay where they are.
+Atuwa tells you when a newer version is out, but doesn't update itself. To update, install the newer version over the old one; on a Mac or Linux, quit Atuwa first. Your notes stay where they are. An older version can't open notes that a newer one has changed: 0.2 refuses notes opened with 0.3.
 
 ## What it does
 
@@ -57,6 +57,11 @@ Atuwa doesn't update itself. To update, install the newer version over the old o
 - Full-text search with filters, find on page, and backlinks
 - Tabs, a second window, dark mode and a text size setting
 - Trash that keeps deleted pages for 30 days
+- Page history: look at older versions of a page and put one back
+
+**In and out**
+- Import a Notion export ("Markdown & CSV") or a folder of Markdown files
+- Export one page or all of them as Markdown, HTML or PDF
 
 **Databases**
 - Full-page or inline tables, where every row is a page
@@ -91,7 +96,7 @@ On a Mac, use `Command` where the table says `Ctrl`.
 ## Known limits
 
 - There is no phone app and no sync between computers.
-- No import from or export to other apps yet.
+- Import keeps text, lists, tables, pictures, links and databases. Database views, formulas, relations and comments from Notion don't come along, and pictures that are only on the web stay links.
 - Databases have a table view only: no board, calendar, formulas or relations.
 - A video plays in the page if Atuwa can decode it; others open in your video player.
 - The interface is in English. You can write and search in other scripts, including Sinhala and Tamil.
@@ -114,11 +119,12 @@ Don't move the folder into OneDrive, Dropbox or Google Drive. Syncing a database
 
 ## Privacy
 
-Atuwa collects nothing and has no server. It uses the network only when you:
+Atuwa collects nothing and has no server. It uses the network only to:
 
+- look for a newer version: once a day it asks GitHub which release is the newest. Nothing about you or your notes is sent, though GitHub sees your internet address, as with any website. You can switch this off in Settings, About
 - add a web bookmark: the app reads that page's title, description and picture
-- connect Google Drive backup: copies are encrypted on your computer before upload
-- click a link: it opens in your browser
+- back up to Google Drive, if you connect it: copies are encrypted on your computer before upload
+- open a link you click: it opens in your browser
 
 Your notes are not encrypted on your own disk. Anyone who can use your account on the computer can read them.
 

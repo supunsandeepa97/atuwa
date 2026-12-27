@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createCommands } from './commands.ts';
 import { MIGRATIONS, openDatabase, pendingMigrations } from './db.ts';
 import { openSqlite } from './sqlite.ts';
 import type { Sqlite } from './sqlite.ts';
@@ -88,12 +89,12 @@ test('migration 002 upgrades a phase 1 file with pages, blocks, files, links and
     before.exec('PRAGMA foreign_keys = ON');
     const snapBefore = snapshot(before);
     const searchBefore = searches(before);
-    assert.deepEqual(pendingMigrations(before).map((m) => m.version), [2, 3]);
+    assert.deepEqual(pendingMigrations(before).map((m) => m.version), [2, 3, 4]);
     before.close();
 
     const backups = join(dir, 'backups');
     const db = openDatabase(file, MIGRATIONS, { backupDir: backups, now: () => new Date('2026-12-01T09:00:00.000Z') });
-    assert.deepEqual(db.prepare('select version from schema_migrations order by version').all(), [{ version: 1 }, { version: 2 }, { version: 3 }]);
+    assert.deepEqual(db.prepare('select version from schema_migrations order by version').all(), [{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }]);
     assert.deepEqual(snapshot(db), snapBefore, 'every phase 1 row is still there, unchanged');
     assert.deepEqual(searches(db), searchBefore, 'search finds the same things');
     assert.ok(searchPages(ctxOf(db), { text: 'Kandy' }).length > 0);
@@ -127,6 +128,25 @@ test('migration 002 upgrades a phase 1 file with pages, blocks, files, links and
     } catch {
       // still open after a failed check: Windows keeps the file, and the check's own error matters more
     }
+  }
+});
+
+test('migration 004 upgrades the notes of 0.2, with a safety copy first', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notesapp-migrate-'));
+  const file = join(dir, 'notes.db');
+  const backups = join(dir, 'backups');
+  try {
+    const old = openDatabase(file, MIGRATIONS.filter((m) => m.version <= 3));
+    const { page } = createCommands(ctxOf(old))['page.create']({ parentId: null, title: 'From 0.2' });
+    old.close();
+    const db = openDatabase(file, MIGRATIONS, { backupDir: backups, now: () => new Date('2026-12-27T09:00:00.000Z') });
+    const cmd = createCommands(ctxOf(db));
+    assert.equal(cmd['page.get']({ pageId: page.id }).page.title, 'From 0.2');
+    assert.deepEqual(cmd['history.list']({ pageId: page.id }), []);
+    db.close();
+    assert.deepEqual(readdirSync(backups), ['notes-before-migration-004-20261227-090000.db']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

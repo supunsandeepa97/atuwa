@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import schemaFile from '../../schema/001_pages.sql?asset';
 import schema2File from '../../schema/002_databases.sql?asset';
 import schema3File from '../../schema/003_search_scripts.sql?asset';
+import schema4File from '../../schema/004_history.sql?asset';
 import iconFile from '../../build/icon-256.png?asset';
 import tokens from '../../design/tokens.json';
 import { createCloser } from './closing.ts';
@@ -40,6 +41,12 @@ import { getSession, removeWindow, saveWindow } from '../data/session.ts';
 import { getSetting, setSetting } from '../data/settings.ts';
 import { notesMissing, recoverNewest, restoreBackup, restoreFromFile, restoreMissingFiles } from './restore.ts';
 import { resolveEndpoints } from './gdrive/endpoints.ts';
+import { makePdf } from './exchange/pdf.ts';
+import { runImport } from './exchange/runImport.ts';
+import { writeExport } from './exchange/writeExport.ts';
+import type { JobHooks } from './exchange/writeExport.ts';
+import { isDue, isNewer, latestVersion, RELEASES, updateAddress, UPDATE_KEYS } from './update.ts';
+import type { LastCheck } from './update.ts';
 import { createGDrive, GDriveError } from './gdrive/sync.ts';
 import type { GDrive } from './gdrive/sync.ts';
 
@@ -47,6 +54,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** How long a closing window may take to save before the person is asked. */
 const FLUSH_TIMEOUT_MS = 5000;
 const JOBS_EVERY_MS = 60 * 60_000;
+const STOPPED = 'Stopped.';
 const isMac = process.platform === 'darwin';
 
 // ----- data folder: decided before anything else, because the single-instance lock is keyed on it -----
@@ -222,7 +230,7 @@ function startFailed(err: unknown): void {
 
 /** The migrations with the paths of their bundled copies (the source paths do not exist in the packaged app). */
 function bundledMigrations(): typeof MIGRATIONS {
-  const files: Record<number, string> = { 1: schemaFile, 2: schema2File, 3: schema3File };
+  const files: Record<number, string> = { 1: schemaFile, 2: schema2File, 3: schema3File, 4: schema4File };
   return MIGRATIONS.map((m) => {
     const file = files[m.version];
     if (!file) throw new Error(`migration ${m.version} is not bundled`);
@@ -617,6 +625,97 @@ function start(allowEmpty = false): void {
     return gd(() => folder.useFolder(path))(event, undefined);
   };
 
+  // ----- import and export: one at a time, because both read or write a great deal -----
+  let exchange: { stopped: boolean } | null = null;
+  let lastExport: string | null = null;
+  const oneJob = async <T>(event: IpcMainInvokeEvent, run: (hooks: JobHooks) => Promise<T>): Promise<T> => {
+    if (exchange) throw dataError('invalid', 'An import or export is already running.');
+    const job = { stopped: false };
+    exchange = job;
+    let told = 0;
+    try {
+      return await run({
+        progress: (done, total) => {
+          const now = Date.now();
+          if ((now - told < 100 && done < total) || event.sender.isDestroyed()) return;
+          told = now;
+          event.sender.send(`${IPC_EVENT}:exchange.progress`, { done, total });
+        },
+        check: () => {
+          if (job.stopped || !db) throw dataError('invalid', STOPPED);
+        },
+      });
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === 'ENOSPC') throw dataError('invalid', 'The disk is full.');
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') throw dataError('invalid', 'Atuwa may not read or write there. Pick another folder.');
+      if (code === 'ENOENT') throw dataError('invalid', 'The folder or file is not there any more.');
+      throw err;
+    } finally {
+      exchange = null;
+    }
+  };
+
+  const runExport = async (event: IpcMainInvokeEvent, input: { pageId?: unknown; withSubPages?: unknown; format?: unknown }): Promise<unknown> => {
+    const format = input?.format === 'html' || input?.format === 'pdf' ? input.format : 'markdown';
+    const pageId = typeof input?.pageId === 'string' ? input.pageId : null;
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const opts = { title: 'Choose where to put the export', buttonLabel: 'Export here', defaultPath: app.getPath('documents'), properties: ['openDirectory' as const, 'createDirectory' as const] };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    const folder = res.filePaths[0];
+    if (res.canceled || folder === undefined) return null;
+    const day = new Date();
+    const allName = `Atuwa export ${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+    const done = await oneJob(event, (hooks) => writeExport(ctx, { pageId, withSubPages: input?.withSubPages === true, format, folder, allName }, hooks, makePdf));
+    lastExport = done.path;
+    return { name: basename(done.path), pages: done.pages, files: done.files, missing: done.missing };
+  };
+
+  const runImportJob = async (event: IpcMainInvokeEvent, input: { from?: unknown; names?: { title?: unknown; tags?: unknown; view?: unknown } }): Promise<unknown> => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const opts = input?.from === 'folder'
+      ? { title: 'Choose a folder to import', buttonLabel: 'Import', properties: ['openDirectory' as const] }
+      : { title: 'Choose a file to import', buttonLabel: 'Import', properties: ['openFile' as const], filters: [{ name: 'Zip, Markdown or CSV', extensions: ['zip', 'md', 'markdown', 'csv'] }] };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    const path = res.filePaths[0];
+    if (res.canceled || path === undefined) return null;
+    const word = (v: unknown, fallback: string): string => (typeof v === 'string' && v.trim() !== '' ? v.slice(0, 100) : fallback);
+    const { report, changes } = await oneJob(event, (hooks) =>
+      runImport(ctx, {
+        path,
+        names: { title: word(input?.names?.title, 'Name'), tags: word(input?.names?.tags, 'Tags'), view: word(input?.names?.view, 'Table') },
+        onStored: (row) => {
+          if (row.mime === 'application/octet-stream' || row.mime === 'application/pdf') markDownloaded(files.filePath(ctx, row.id));
+        },
+        beforeWrite: () => void backupNow(ctx),
+      }, hooks));
+    broadcast(changes, null);
+    return report;
+  };
+
+  // ----- a newer version -----
+  const updateFrom = updateAddress({ packaged: app.isPackaged, testServer: process.env.NOTESAPP_UPDATE_TEST_SERVER });
+  const updateState = (): { version: string | null } => {
+    const last = getSetting<LastCheck | null>(ctx, UPDATE_KEYS.last, null);
+    const on = getSetting<unknown>(ctx, UPDATE_KEYS.on, true) !== false;
+    return { version: on && isNewer(last?.version, app.getVersion()) ? last!.version : null };
+  };
+  let checking = false;
+  const checkUpdate = async (): Promise<void> => {
+    const on = getSetting<unknown>(ctx, UPDATE_KEYS.on, true) !== false;
+    if (!on || checking || updateFrom === null || !isDue(getSetting<LastCheck | null>(ctx, UPDATE_KEYS.last, null), new Date())) return;
+    checking = true;
+    try {
+      const version = await latestVersion(updateFrom);
+      // no answer (offline): tried again within the hour
+      if (version === null || !db) return;
+      setSetting(ctx, UPDATE_KEYS.last, { at: new Date().toISOString(), version } satisfies LastCheck);
+      for (const w of wins.values()) if (!w.win.isDestroyed()) w.win.webContents.send(`${IPC_EVENT}:update.changed`, {});
+    } finally {
+      checking = false;
+    }
+  };
+
   const asyncCommands: Record<AsyncCommand, (event: IpcMainInvokeEvent, input: never) => Promise<unknown>> = {
     'file.pickImage': (event) => pickImage(event),
     'file.pick': pickFile,
@@ -631,6 +730,21 @@ function start(allowEmpty = false): void {
     'page.claim': claim,
     'page.release': release,
     'backup.restore': restore,
+    'export.run': runExport,
+    'export.reveal': async () => {
+      if (lastExport !== null) shell.showItemInFolder(lastExport);
+      return null;
+    },
+    'import.run': runImportJob,
+    'exchange.stop': async () => {
+      if (exchange) exchange.stopped = true;
+      return null;
+    },
+    'update.status': async () => updateState(),
+    'update.open': async () => {
+      await shell.openExternal(RELEASES); // our own fixed address, never one that was read
+      return null;
+    },
     'gdrive.status': gd(() => drive.status()),
     'gdrive.configure': gd((input: { clientId?: unknown; clientSecret?: unknown }) =>
       drive.configure({ clientId: String(input?.clientId ?? ''), clientSecret: String(input?.clientSecret ?? '') })),
@@ -697,6 +811,8 @@ function start(allowEmpty = false): void {
   ipcMain.handle(IPC_COMMAND, (event, name: unknown, input: unknown): Reply<unknown> | Promise<Reply<unknown>> => {
     if (!fromOurWindow(event)) return refusal('invalid', 'Commands are accepted from the app window only.');
     if (reloading.has(event.sender.id)) return refusal('invalid', 'The window is reloading after a restore.');
+    // a restore swaps the notes under a job that is reading or writing them
+    if (exchange && typeof name === 'string' && /^(backup|gdrive|folder)\.restore$/.test(name)) return refusal('invalid', 'An import or export is running. Restore when it has finished.');
     if (typeof name === 'string' && Object.hasOwn(asyncCommands, name)) {
       return asyncCommands[name as AsyncCommand](event, input as never)
         .then((value): Reply<unknown> => ({ ok: true, value }))
@@ -711,7 +827,13 @@ function start(allowEmpty = false): void {
       const value = commands[name]!(input as never);
       const changes = (value as { changes?: Changes } | null | undefined)?.changes;
       if (changes) broadcast(changes, name === 'blocks.save' ? { sender: event.sender, pageId: (input as { pageId?: string })?.pageId } : null);
-      if (name === 'settings.set') settingChanged(event.sender, input as { key?: unknown; value?: unknown });
+      if (name === 'settings.set') {
+        settingChanged(event.sender, input as { key?: unknown; value?: unknown });
+        if ((input as { key?: unknown } | null)?.key === UPDATE_KEYS.on) {
+          for (const w of wins.values()) if (!w.win.isDestroyed()) w.win.webContents.send(`${IPC_EVENT}:update.changed`, {});
+          void checkUpdate();
+        }
+      }
       return { ok: true, value };
     } catch (err) {
       if (isDataError(err)) return { ok: false, code: err.code, message: err.message, detail: err.detail };
@@ -752,6 +874,7 @@ function start(allowEmpty = false): void {
   setTimeout(() => {
     void drive.autoUpload();
     void folder.autoUpload();
+    void checkUpdate();
   }, 5000).unref();
 
   // An app left open for days still makes its daily backup and sends it to Drive.
@@ -764,6 +887,7 @@ function start(allowEmpty = false): void {
     }
     void drive.autoUpload();
     void folder.autoUpload();
+    void checkUpdate();
   }, JOBS_EVERY_MS).unref();
 
   app.on('before-quit', () => {
@@ -787,6 +911,7 @@ function start(allowEmpty = false): void {
 type AsyncCommand =
   | 'file.pickImage' | 'file.pick' | 'file.saveAs' | 'file.open' | 'bookmark.preview'
   | 'window.whoami' | 'window.open' | 'window.saveLayout' | 'window.zoom' | 'window.dim' | 'page.claim' | 'page.release' | 'backup.restore'
+  | 'export.run' | 'export.reveal' | 'import.run' | 'exchange.stop' | 'update.status' | 'update.open'
   | 'gdrive.status' | 'gdrive.configure' | 'gdrive.connect' | 'gdrive.cancelConnect' | 'gdrive.setPassphrase' | 'gdrive.unlock'
   | 'gdrive.disconnect' | 'gdrive.backupNow' | 'gdrive.list' | 'gdrive.restore'
   | 'folder.status' | 'folder.choose' | 'folder.setPassphrase' | 'folder.unlock' | 'folder.disconnect' | 'folder.backupNow' | 'folder.list' | 'folder.restore';

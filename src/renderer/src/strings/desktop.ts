@@ -25,6 +25,7 @@ export const desktopEn = {
       appearance: 'Appearance',
       startup: 'Start-up',
       backups: 'Backups',
+      exchange: 'Import and export',
       search: 'Search',
       about: 'About',
     },

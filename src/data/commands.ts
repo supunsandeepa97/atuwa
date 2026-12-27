@@ -16,6 +16,7 @@ import * as session from './session.ts';
 import * as settings from './settings.ts';
 import * as databases from './databases.ts';
 import * as views from './views.ts';
+import * as history from './history.ts';
 
 export function noChanges(): Changes {
   return { pages: [], bodies: [], trash: false, databases: [] };
@@ -105,6 +106,12 @@ export function createCommands(ctx: Ctx) {
 
     // ----- F03 reshape a page -----
     'blocks.moveToPage': (input: { blockIds: string[]; targetPageId: string }) => blocks.moveBlocksToPage(ctx, input),
+
+    // ----- older versions of a page -----
+    'history.list': (input: { pageId: string }) => history.listVersions(ctx, input.pageId),
+    'history.get': (input: { versionId: string }) => history.getVersion(ctx, input.versionId),
+    'history.restore': (input: { pageId: string; versionId: string }) => history.restoreVersion(ctx, input),
+    'history.clear': (input: { pageId: string }) => history.clearVersions(ctx, input.pageId),
 
     // ----- F04 find a page -----
     'search.query': (input: Parameters<typeof search.searchPages>[1]) => search.searchPages(ctx, input),

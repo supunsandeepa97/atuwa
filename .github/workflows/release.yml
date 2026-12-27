@@ -28,6 +28,26 @@ jobs:
       # puts Atuwa's own icon and details into the exe, which the default local build leaves out
       - run: npx electron-vite build
       - run: npx electron-builder --win nsis --config.win.signAndEditExecutable=true --publish never
+      - name: Update from the last public version, keeping the notes
+        shell: pwsh
+        run: |
+          function Stop-Atuwa($app) { $app.CloseMainWindow() | Out-Null; if (-not $app.WaitForExit(20000)) { throw 'The app did not close' } }
+          Invoke-WebRequest https://github.com/supunsandeepa97/atuwa/releases/download/v0.2.0/Atuwa-Setup-0.2.0.exe -OutFile "$env:RUNNER_TEMP/old.exe"
+          Start-Process "$env:RUNNER_TEMP/old.exe" -ArgumentList '/S' -Wait
+          $exe = (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter Atuwa.exe | Select-Object -First 1).FullName
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 15
+          Stop-Atuwa $app
+          node .github/scripts/try-upgrade.mjs write "$env:APPDATA/Atuwa/notes.db"
+          if ($LASTEXITCODE -ne 0) { throw 'The old notes could not be written' }
+          Start-Process (Get-Item dist/Atuwa-Setup-*.exe) -ArgumentList '/S' -Wait
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 15
+          if ($app.HasExited) { throw 'The new version does not start on the old notes' }
+          Stop-Atuwa $app
+          node .github/scripts/try-upgrade.mjs check "$env:APPDATA/Atuwa/notes.db"
+          if ($LASTEXITCODE -ne 0) { throw 'The update lost something' }
+          Remove-Item "$env:RUNNER_TEMP/old.exe"
       - name: Install it, start it, uninstall it
         shell: pwsh
         run: |

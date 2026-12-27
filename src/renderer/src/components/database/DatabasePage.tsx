@@ -5,7 +5,7 @@ import { MoreHorizontal, RotateCcw, Star, Trash2 } from 'lucide-react';
 import type { Page } from '../../../../data/types.ts';
 import { call, onEvent } from '../../lib/bridge.ts';
 import { copyPageLink, duplicatePage, restoreFromTrash, toggleFavourite, trashPage } from '../../lib/pageActions.ts';
-import { attempt, onBeforeLeavePage, openMoveTo, rememberTitle } from '../../state/app.ts';
+import { attempt, onBeforeLeavePage, openMoveTo, setExchange, rememberTitle } from '../../state/app.ts';
 import { t } from '../../strings/index.ts';
 import { Menu } from '../Menu.tsx';
 import type { MenuItem } from '../Menu.tsx';
@@ -96,6 +96,7 @@ export function DatabasePage({ initial }: { initial: Page }) {
       onRun: () => void duplicatePage(page.id).catch((err: unknown) => setFailure(err instanceof Error ? err.message : String(err))),
     },
     { kind: 'action', id: 'moveTo', label: pm.moveTo, onRun: () => openMoveTo(page.id) },
+    { kind: 'action', id: 'export', label: t.exchange.exporting.menu, onRun: () => setExchange({ kind: 'export', pageId: page.id }) },
     { kind: 'separator' },
     { kind: 'action', id: 'trash', label: pm.trash, danger: true, onRun: () => void attempt(() => trashPage(page.id)) },
   ];

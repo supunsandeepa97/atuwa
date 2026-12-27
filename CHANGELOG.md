@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Page history: see older versions of a page and put one back
+- Export a page, or all pages, as Markdown, HTML or PDF
+- Import a Notion export or a folder of Markdown files
+- A message when a newer version is out. Atuwa asks GitHub once a day; you can switch this off in Settings, About
+
+Notes opened with 0.3 can't be opened with 0.2 any more. Atuwa keeps a copy from before the change in the `backups` folder.
+
 ## 0.2.0
 
 - Atuwa for Mac (Apple and Intel chips) and Linux (deb and rpm)

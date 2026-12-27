@@ -1,7 +1,7 @@
 {
   "name": "atuwa",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Atuwa: a free, open-source notes app that keeps your pages and databases on your own computer.",
   "license": "GPL-3.0-or-later",
@@ -34,6 +34,7 @@
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@types/yauzl": "3.4.0",
     "@vitejs/plugin-react": "6.3.0",
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
@@ -52,8 +53,10 @@
     "@mantine/hooks": "9.8.3",
     "katex": "0.19.2",
     "lucide-react": "1.84.0",
+    "marked": "18.4.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "yauzl": "3.4.0"
   },
   "main": "./out/main/index.js",
   "build": {

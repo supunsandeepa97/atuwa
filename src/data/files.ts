@@ -100,6 +100,7 @@ export function sweepUnusedFiles(ctx: Ctx, days = 30): { moved: number; deleted:
       `select id, rel_path from files f
        where f.created_at < ?
          and not exists (select 1 from block_files bf where bf.file_id = f.id)
+         and not exists (select 1 from version_files vf where vf.file_id = f.id)
          and not exists (select 1 from pages p where p.icon_file_id = f.id or p.cover_file_id = f.id)
          and not exists (
            select 1 from property_values v join properties pr on pr.id = v.property_id

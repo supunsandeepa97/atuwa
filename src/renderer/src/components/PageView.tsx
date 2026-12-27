@@ -21,7 +21,7 @@ import { SuggestList, useSuggest } from '../editor/suggest.tsx';
 import { call, isCommandError, onEvent } from '../lib/bridge.ts';
 import { t } from '../strings/index.ts';
 import { blockNoteDictionary } from '../strings/editor.ts';
-import { attempt, clearJump, forgetCreatedPage, getAppState, onBeforeLeavePage, openCreatedPage, openMoveTo, openPage, peekCreatedPage, rememberTitle, mayLeavePage, saveOpenPage, setPageNotice, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
+import { attempt, clearJump, forgetCreatedPage, getAppState, onBeforeLeavePage, openCreatedPage, openMoveTo, openPage, peekCreatedPage, setExchange, rememberTitle, mayLeavePage, saveOpenPage, setPageNotice, UNTITLED, useAppState, usePageLabel } from '../state/app.ts';
 import { copyPageLink, deleteForever, duplicatePage, pageLink, pageOfLink, restoreFromTrash, toggleFavourite, trashPage } from '../lib/pageActions.ts';
 import { paint } from '../lib/textFind.ts';
 import { isMac, mainKey } from '../lib/platform.ts';
@@ -32,6 +32,7 @@ import { FindBar } from './FindBar.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { Menu } from './Menu.tsx';
 import type { MenuItem } from './Menu.tsx';
+import { PageHistory } from './PageHistory.tsx';
 import { PageTopBar } from './PageTopBar.tsx';
 import { DatabasePage } from './database/DatabasePage.tsx';
 import { RowProperties } from './database/RowProperties.tsx';
@@ -1025,6 +1026,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     }
   };
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+
   const wordCount = (): number => {
     const parts = [...document.querySelectorAll('[data-testid="page-view"] .bn-editor .bn-inline-content')].map((el) => el.textContent ?? '');
     return `${titleNow.current} ${parts.join(' ')}`.split(/\s+/).filter((w) => w !== '').length;
@@ -1204,6 +1207,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
     { kind: 'action', id: 'copyLink', label: pm.copyLink, shortcut: pm.copyLinkShortcut, onRun: () => void attempt(() => copyPageLink(page.id)) },
     { kind: 'action', id: 'duplicate', label: pm.duplicate, onRun: () => void duplicatePage(page.id).catch((err: unknown) => setActionError(err instanceof Error ? err.message : String(err))) },
     { kind: 'action', id: 'moveTo', label: pm.moveTo, onRun: () => openMoveTo(page.id) },
+    { kind: 'action', id: 'history', label: t.exchange.history.menu, onRun: () => setHistoryOpen(true) },
+    { kind: 'action', id: 'export', label: t.exchange.exporting.menu, onRun: () => setExchange({ kind: 'export', pageId: page.id }) },
     { kind: 'separator' },
     { kind: 'label', label: pm.styleGroup },
     { kind: 'radio', id: 'font-default', label: pm.fontDefault, checked: page.font === 'default', onRun: () => void update({ font: 'default' }) },
@@ -1281,6 +1286,8 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
           }
         />
       ) : null}
+
+      {historyOpen ? <PageHistory pageId={page.id} canRestore={!readOnly && !lockedOut} onClose={() => setHistoryOpen(false)} onRestored={reload} /> : null}
 
       {hasCover ? (
         <div className="group/cover relative h-(--tk-cover-height) w-full shrink-0 bg-surface" data-testid="page-cover">

@@ -34,7 +34,10 @@ function contentSecurityPolicy(): Plugin {
 }
 
 export default defineConfig({
-  main: {},
+  main: {
+    // the packages the main process uses are built in: the installed app carries no node_modules
+    build: { externalizeDeps: false, rollupOptions: { external: ['electron', /^node:/] } },
+  },
   preload: {
     build: {
       // A sandboxed preload cannot be an ES module and cannot load other files: one CommonJS file.

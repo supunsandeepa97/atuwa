@@ -3,6 +3,7 @@ import type { Ctx } from './context.ts';
 import { iso } from './context.ts';
 import { tx } from './db.ts';
 import { fail } from './errors.ts';
+import { keepBefore } from './history.ts';
 import { isId } from './ids.ts';
 import { isOrderKey, keysBetween } from './order.ts';
 import { pageRefs, plainText, isValidContent } from './richtext.ts';
@@ -102,6 +103,7 @@ interface Stored {
   type: string;
   ref: string | null;
   createdAt: string;
+  textLength: number;
 }
 
 export function saveBlocks(
@@ -130,9 +132,9 @@ export function saveBlocks(
     // ----- stored blocks of this page -----
     const stored = new Map<string, Stored>();
     for (const r of db
-      .prepare('select id, parent_block_id, type, ref_page_id, created_at from blocks where page_id = ?')
-      .all<{ id: string; parent_block_id: string | null; type: string; ref_page_id: string | null; created_at: string }>(pageId)) {
-      stored.set(r.id, { parent: r.parent_block_id, type: r.type, ref: r.ref_page_id, createdAt: r.created_at });
+      .prepare('select id, parent_block_id, type, ref_page_id, created_at, length(plain_text) as len from blocks where page_id = ?')
+      .all<{ id: string; parent_block_id: string | null; type: string; ref_page_id: string | null; created_at: string; len: number }>(pageId)) {
+      stored.set(r.id, { parent: r.parent_block_id, type: r.type, ref: r.ref_page_id, createdAt: r.created_at, textLength: r.len });
     }
 
     // ----- validate everything before writing -----
@@ -243,6 +245,12 @@ export function saveBlocks(
       if (s.ref !== null && !trashRequested.includes(s.ref)) trashRequested.push(s.ref);
     }
     for (const r of rescued) removed.delete(r.id);
+
+    // ----- history: the page as it was, before this changes it -----
+    let lost = 0;
+    for (const id of removed) lost += stored.get(id)?.textLength ?? 0;
+    for (const u of upserts) lost += Math.max(0, (stored.get(u.id)?.textLength ?? 0) - plainText(u.content).length);
+    keepBefore(ctx, pageId, lost);
 
     // ----- write: upserts parents-first -----
     const now = iso(ctx);
@@ -393,6 +401,8 @@ export function moveBlocksToPage(ctx: Ctx, input: { blockIds: string[]; targetPa
     for (const t of tops) if (last === null || t.position > last) last = t.position;
     const keys = keysBetween(last, null, topLevel.length);
 
+    keepBefore(ctx, source.id);
+    keepBefore(ctx, target.id);
     const now = iso(ctx);
     topLevel.forEach((id, i) => {
       db.prepare('update blocks set parent_block_id = null, position = ? where id = ?').run(keys[i], id);
