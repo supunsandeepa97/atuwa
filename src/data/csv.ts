@@ -9,7 +9,7 @@ export function writeCsv(rows: string[][]): string {
   return `\uFEFF${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
 }
 
-/** Every row gets as many cells as the first one. Lines with nothing at all are left out. */
+/** Every row gets as many cells as the widest one. Lines with nothing at all are left out. */
 export function readCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -44,6 +44,8 @@ export function readCsv(text: string): string[][] {
     } else value += ch;
   }
   if (value !== '' || started || row.length > 0) endRow();
-  const width = rows[0]?.length ?? 0;
+  // a title line above the table, or a line with more cells than the header: nothing is cut off
+  let width = rows[0]?.length ?? 0;
+  for (const r of rows) width = Math.max(width, r.findLastIndex((v) => v.trim() !== '') + 1);
   return rows.map((r) => (r.length === width ? r : Array.from({ length: width }, (_, i) => r[i] ?? '')));
 }

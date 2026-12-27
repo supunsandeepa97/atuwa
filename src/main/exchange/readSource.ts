@@ -1,5 +1,6 @@
 // Reads what the person picked for an import: a folder, a zip (also a Notion zip with zips in it),
 // or one file. A zip is read in place and never unpacked to disk, so nothing in it can land outside.
+import { isUtf8 } from 'node:buffer';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
@@ -42,7 +43,13 @@ async function folderSource(root: string): Promise<Source> {
   return { name: basename(root) || root, sizes, read: (path) => readFile(join(root, ...path.split('/'))), close: () => undefined };
 }
 
-const OPTIONS = { lazyEntries: true, autoClose: false, validateEntrySizes: true } as const;
+const OPTIONS = { lazyEntries: true, autoClose: false, validateEntrySizes: true, decodeStrings: false } as const;
+
+/** Many programs write UTF-8 names without saying so in the zip. */
+function entryName(e: Entry): string {
+  const utf8 = isUtf8(e.fileNameRaw) ? 0x800 : 0;
+  return yauzl.getFileNameLowLevel(e.generalPurposeBitFlag | utf8, e.fileNameRaw, e.extraFields, false);
+}
 
 function entriesOf(open: (done: (err: Error | null, zip?: ZipFile) => void) => void): Promise<{ zip: ZipFile; entries: Entry[] }> {
   return new Promise((resolve, reject) => {
@@ -57,6 +64,8 @@ function entriesOf(open: (done: (err: Error | null, zip?: ZipFile) => void) => v
       zip.on('end', () => resolve({ zip, entries }));
       zip.on('entry', (e: Entry) => {
         if (entries.length >= MAX_ENTRIES) return stop(tooMany());
+        e.fileName = entryName(e);
+        if (yauzl.validateFileName(e.fileName) !== null) return stop(badZip());
         if (!e.fileName.endsWith('/')) entries.push(e);
         zip.readEntry();
       });

@@ -230,6 +230,17 @@ test('old versions are thinned out: all of two days, then one a day, never more 
   assert.equal(new Set(days).size, days.length, 'one a day for older days');
 });
 
+test('the text of a page last changed long ago is kept from the day it was replaced', () => {
+  const s = setup();
+  const id = s.page('Old');
+  s.write(id, ['a long good text']);
+  s.clock.t += 200 * DAY;
+  s.write(id, ['x']);
+  s.clock.t += 11 * MIN;
+  s.write(id, ['xy']);
+  assert.ok(s.versions(id).some((v) => s.versionText(v.id)[0] === 'a long good text'));
+});
+
 test('versions go with the page when it is deleted for good, and are not copied with it', () => {
   const s = setup();
   const id = s.page('P');

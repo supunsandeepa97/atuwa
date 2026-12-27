@@ -100,7 +100,7 @@ test('csv: quotes, commas, line breaks and a byte order mark survive', () => {
   const text = writeCsv(rows);
   assert.equal(text.charCodeAt(0), 0xfeff);
   assert.deepEqual(readCsv(text), rows);
-  assert.deepEqual(readCsv('a,b\r\n1\r\n\r\n2,3,4'), [['a', 'b'], ['1', ''], ['2', '3']]);
+  assert.deepEqual(readCsv('a,b\r\n1\r\n\r\n2,3,4'), [['a', 'b', ''], ['1', '', ''], ['2', '3', '4']]);
   assert.deepEqual(readCsv(''), []);
 });
 
@@ -290,7 +290,7 @@ test('a folder of notes: folders become pages, [[links]] and front matter are ke
 test('import: links that point outside, or that could run something, become text', () => {
   const none = { link: () => null, wiki: () => null };
   const [b] = readMarkdown('[a](javascript:alert(1)) <a href="file:///etc/passwd">b</a> <img src=x onerror=alert(1)>', none);
-  assert.equal(plainText(b!.content).trim(), 'a b');
+  assert.equal(plainText(b!.content).trim(), 'a (javascript:alert(1)) b (file:///etc/passwd) x');
   assert.ok((b!.content as InlineNode[]).every((n) => n.type === 'text'));
   const files = new Map([['a.md', '[x](../../secret.txt) [y](/etc/passwd)']]);
   const plan = planImport({ name: 'n', paths: ['a.md'], texts: files, kindOf });
@@ -329,4 +329,96 @@ test('import: a large file is read in good time, and odd input does not stop it'
   readMarkdown('<aside>'.repeat(2000), none);
   assert.ok(performance.now() - started < 20000, `${performance.now() - started} ms`);
   for (const s of ['', '\n\n', '```', '$$', '<details>', '</details>', '| a |', '![', '<!-- x', '---\n---', '&#x110000;', '&#0;', '\u0000']) readMarkdown(s, none);
+});
+
+// ---------- what the review of 0.3 found ----------
+
+function importTexts(files: Record<string, string>, others: string[] = []): { c: Ctx; all: () => { title: string; kind: string; text: string }[]; unused: string[] } {
+  const c = ctx();
+  const plan = planImport({ name: 'In', paths: [...Object.keys(files), ...others], texts: new Map(Object.entries(files)), kindOf });
+  c.db.exec('begin');
+  for (const p of plan.used) c.db.prepare("insert into files (id, original_name, mime, size_bytes, sha256, rel_path, created_at) values (?, ?, 'image/png', 1, 'x', ?, '2026-12-27T00:00:00.000Z')").run(`file-${p}`, p, p);
+  c.db.exec('commit');
+  writeImport(c, plan, { fileId: (p) => ({ id: `file-${p}`, name: p, kind: 'image' }), names: NAMES });
+  return {
+    c,
+    unused: plan.unused,
+    all: () =>
+      c.db.prepare('select id, title, kind from pages order by title').all<{ id: string; title: string; kind: string }>().map((p) => ({ title: p.title, kind: p.kind, text: listBlocks(c, p.id).map((b) => plainText(b.content) || b.type).join('\n') })),
+  };
+}
+
+const NOWHERE = { link: (a: string) => (/^https?:/.test(a) ? { web: a } : null), wiki: () => null };
+const textOf = (md: string): string => readMarkdown(md, NOWHERE).map((b) => plainText(b.content)).join('\n');
+
+test('import: a picture that is a link is one link, never a link in a link', () => {
+  const [b] = readMarkdown('[![build](https://img.example/b.svg)](https://ci.example)', NOWHERE);
+  assert.deepEqual(b!.content, [{ type: 'link', href: 'https://ci.example', content: [{ type: 'text', text: 'build' }] }]);
+  const c = ctx();
+  const { page } = createPage(c, { parentId: null, title: 'x' });
+  const bad: InlineNode[] = [{ type: 'link', href: 'a', content: [{ type: 'link', href: 'b', content: [t('x')] }] }];
+  assert.throws(() => fill(c, page.id, [{ type: 'paragraph', content: bad }]), /wrong shape/);
+});
+
+test('import: words in angle brackets, odd names and lines that look like definitions stay', () => {
+  assert.equal(textOf('Use List<String> here, a <placeholder> and x<y>z, <b>bold</b>'), 'Use List<String> here, a <placeholder> and x<y>z, bold');
+  assert.equal(textOf('<your name>'), '<your name>');
+  assert.equal(textOf('b &toString; &constructor; &amp;'), 'b &toString; &constructor; &');
+  assert.deepEqual(readMarkdown('> [!constructor] Hi', NOWHERE)[0]!.props, { emoji: '💡' });
+  assert.equal(textOf('[note]: remember'), '[note]: remember');
+  assert.equal(textOf('See [the site][1].\n\n[1]: https://example.com'), 'See the site.');
+  assert.equal(textOf('see [](https://example.com) now'), 'see https://example.com now');
+  assert.equal(textOf('<video src="https://example.com/a.mp4" controls></video>'), 'https://example.com/a.mp4');
+  assert.equal(textOf('[Plan](Plan.md) ![](gone.png) [up](#top)'), 'Plan (Plan.md) gone.png up');
+  assert.equal(textOf('![](data:image/png;base64,AAAA)'), '[image/png]');
+});
+
+test('an empty to-do survives export and import', () => {
+  for (const checked of [false, true]) {
+    const c = ctx();
+    const { page } = createPage(c, { parentId: null, title: 'Todo' });
+    fill(c, page.id, [{ type: 'to_do', props: { checked } }, { type: 'to_do', props: { checked }, content: [t('words')] }]);
+    const md = [...exportAll(c).values()][0]!;
+    const back = readMarkdown(md, NOWHERE).slice(1);
+    assert.deepEqual(back.map((b) => [b.type, b.props.checked, plainText(b.content)]), [['to_do', checked, ''], ['to_do', checked, 'words']]);
+  }
+});
+
+test('import: names that differ only in capitals are two pages with their own text', () => {
+  const pages = importTexts({ 'Note.md': 'UPPER text', 'note.md': 'lower text', 'a/Ideas.md': 'one', 'A/ideas.md': 'two [n](../note.md)' }).all();
+  const said = pages.map((p) => p.text);
+  for (const words of ['UPPER text', 'lower text', 'one']) assert.ok(said.includes(words), words);
+  assert.ok(said.some((x) => x.startsWith('two')));
+});
+
+test('import: the first lines of a row page go only when the table says the same', () => {
+  const texts = (md: string, csv: string): string => importTexts({ 'T.csv': csv, 'T/A.md': md }).all().find((p) => p.title === 'A')!.text;
+  assert.equal(texts('# A\n\nStatus: blocked on the vendor\n\nrest', 'Name,Status\nA,\n'), 'Status: blocked on the vendor\nrest');
+  assert.equal(texts('# A\n\nStatus: Open\n\nrest', 'Name,Status\nA,Open\n'), 'rest');
+  assert.equal(texts('# A\n\nno colon here\n\nrest', 'Name,Status,\nA,Open,x\n'), 'no colon here\nrest');
+});
+
+test('import: addresses from the top of an Obsidian vault, or only a name, are found', () => {
+  const r = importTexts({ 'notes/day.md': '![](pic.png)\n\n![](attachments/x.png)\n\n[Plan](Plan.md)', 'Plan.md': 'the plan' }, ['attachments/pic.png', 'attachments/x.png']);
+  assert.deepEqual(r.unused, []);
+  assert.equal(r.all().find((p) => p.title === 'day')!.text, 'image\nimage\nlink_to_page');
+});
+
+test('import: a table in the folder of a table keeps its columns and rows', () => {
+  const r = importTexts({ 'T.csv': 'Name,X\nA,1\n', 'T/A.md': 'a', 'T/Sub.csv': 'Name,Q\nk,important\n' });
+  assert.deepEqual(r.all().filter((p) => p.kind === 'database').map((p) => p.title), ['Sub', 'T']);
+  assert.ok(r.c.db.prepare("select 1 from properties where name = 'Q'").get());
+  assert.ok(r.all().some((p) => p.title === 'k'));
+});
+
+test('import: a title line above a table does not cut the columns off', () => {
+  assert.deepEqual(readCsv('Sales\nName,Sum\nA,1\n'), [['Sales', ''], ['Name', 'Sum'], ['A', '1']]);
+  assert.deepEqual(readCsv('a,b\n1,2,,\n'), [['a', 'b'], ['1', '2']]);
+});
+
+test('import: thousands of tags that are never closed, and lists far too deep, come in quickly', () => {
+  const start = Date.now();
+  assert.ok(readMarkdown('<details>\n\nx\n\n'.repeat(4000), NOWHERE).length > 0);
+  assert.ok(readMarkdown('> '.repeat(5000) + 'deep', NOWHERE).length > 0);
+  assert.ok(Date.now() - start < 15_000, `${Date.now() - start} ms`);
 });

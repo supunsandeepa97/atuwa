@@ -46,7 +46,7 @@ const ENTITIES: Record<string, string> = {
 
 export function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|\w{2,8});/gi, (all, name: string) => {
-    if (name[0] !== '#') return ENTITIES[name] ?? all;
+    if (name[0] !== '#') return Object.hasOwn(ENTITIES, name) ? ENTITIES[name]! : all;
     const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : Number(name.slice(1));
     return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : all;
   });
@@ -91,13 +91,28 @@ type Styles = Record<string, boolean | string>;
 
 const TAG_STYLE: Record<string, string> = { b: 'bold', strong: 'bold', i: 'italic', em: 'italic', u: 'underline', ins: 'underline', s: 'strike', strike: 'strike', del: 'strike', code: 'code', kbd: 'code' };
 
+/** The tags that shape text. Anything else in < > (List<String>, <your name>) is what the person wrote. */
+const TAGS = new Set(
+  ('a abbr address article aside b bdi bdo big blockquote br button caption center cite code col colgroup dd del details dfn div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i ' +
+    'img ins kbd li main mark nav ol p picture pre q rp rt ruby s samp section small span strike strong sub summary sup table tbody td tfoot th thead tr tt u ul wbr').split(' '),
+);
+/** Tags that show something from an address. */
+const MEDIA = new Set(['img', 'video', 'audio', 'source', 'iframe', 'embed']);
+
+/** An address that led nowhere, as text. A place on the same page says nothing here. */
+function lost(address: string): string {
+  const a = address.trim();
+  if (a === '' || a.startsWith('#')) return '';
+  return /^data:/i.test(a) ? `[${/^data:([^;,]*)/i.exec(a)![1] || 'data'}]` : a;
+}
+
 /** Collects one run of text: marks from both Markdown and HTML, and pictures that must stand on their own. */
 class Line {
   nodes: InlineNode[] = [];
   /** Pictures and files found in the text: they become blocks after it. */
   after: NewBlock[] = [];
   private open: { tag: string; style: string | null }[] = [];
-  private links: { nodes: InlineNode[]; target: Target }[] = [];
+  private links: { nodes: InlineNode[]; address: string }[] = [];
   private r: Resolver;
 
   constructor(r: Resolver) {
@@ -118,8 +133,8 @@ class Line {
     else this.nodes.push(styles ? { type: 'text', text, styles } : { type: 'text', text });
   }
 
-  private startLink(target: Target): void {
-    this.links.push({ nodes: this.nodes, target });
+  private startLink(address: string): void {
+    this.links.push({ nodes: this.nodes, address });
     this.nodes = [];
   }
 
@@ -128,41 +143,55 @@ class Line {
     if (!l) return;
     const inner = this.nodes;
     this.nodes = l.nodes;
-    this.put(l.target, inner);
+    this.put(this.r.link(l.address), inner, l.address);
   }
 
   /** A link with its text. A link to a file keeps the text here and puts the file after the line. */
-  private put(target: Target, inner: InlineNode[]): void {
-    const words = inner.map((n) => (n.type === 'text' ? n.text : '')).join('');
-    if (target === null || inner.length === 0) this.nodes.push(...inner);
-    else if ('web' in target) this.nodes.push({ type: 'link', href: target.web, content: inner });
-    else if ('page' in target) this.nodes.push(words.trim() === target.title.trim() ? { type: 'mention', pageId: PAGE_KEY + target.page } : { type: 'link', href: PAGE_KEY + target.page, content: inner });
+  private put(target: Target, inner: InlineNode[], address: string): void {
+    // a link holds text only: what a picture inside it stands for is said in words
+    const text = inner.flatMap((n) => (n.type === 'link' ? n.content : [n])).map((n): InlineNode => (n.type === 'equation' ? { type: 'text', text: n.expression } : n));
+    const words = text.map((n) => (n.type === 'text' ? n.text : '')).join('');
+    if (target === null) {
+      this.nodes.push(...inner);
+      const where = lost(address);
+      if (where !== '' && !words.includes(where)) this.text(words.trim() === '' ? where : ` (${where})`);
+    } else if ('web' in target) this.nodes.push({ type: 'link', href: target.web, content: words.trim() === '' ? [{ type: 'text', text: target.web }] : text });
+    else if (this.links.length > 0) this.nodes.push(...text); // inside another link
+    else if ('page' in target && words.trim() === '') this.nodes.push({ type: 'mention', pageId: PAGE_KEY + target.page });
+    else if ('page' in target) this.nodes.push(words.trim() === target.title.trim() ? { type: 'mention', pageId: PAGE_KEY + target.page } : { type: 'link', href: PAGE_KEY + target.page, content: text });
     else {
       this.nodes.push(...inner);
-      this.after.push(fileBlock(target, ''));
+      // a small picture that links to itself is one picture
+      if (this.after.at(-1)?.props.fileId !== target.file) this.after.push(fileBlock(target, ''));
     }
-    if (target !== null && 'file' in target && inner.length === 0) this.after.push(fileBlock(target, ''));
   }
 
-  image(target: Target, alt: string): void {
-    if (target === null) this.text(alt);
+  image(address: string, alt: string): void {
+    const target = this.r.link(address);
+    if (target === null) {
+      const where = lost(address);
+      this.text(alt === '' || where === '' ? alt || where : `${alt} (${where})`);
+    }
     else if ('file' in target) this.after.push(fileBlock(target, alt));
     else if ('web' in target) this.nodes.push({ type: 'link', href: target.web, content: [{ type: 'text', text: alt || target.web }] }); // never fetched
-    else this.put(target, [{ type: 'text', text: alt || target.title }]);
+    else this.put(target, [{ type: 'text', text: alt || target.title }], address);
   }
 
   tag(html: string): void {
-    const m = /^<(\/?)([a-z][a-z0-9]*)\b([^>]*)>$/i.exec(html.trim());
-    if (!m) return; // a comment
-    const tag = m[2]!.toLowerCase();
+    const m = /^<(\/?)([a-z][a-z0-9]*)((?:[\s/][\s\S]*)?)>$/i.exec(html.trim());
+    const tag = m?.[2]!.toLowerCase() ?? '';
+    if (!m || !(TAGS.has(tag) || MEDIA.has(tag))) {
+      if (!html.startsWith('<!--')) this.text(decodeEntities(html));
+      return;
+    }
     const closing = m[1] === '/';
     if (tag === 'br') this.text('\n');
-    else if (tag === 'img') {
+    else if (MEDIA.has(tag)) {
       const src = attribute(m[3]!, 'src');
-      if (src !== null) this.image(this.r.link(src), attribute(m[3]!, 'alt') ?? '');
+      if (src !== null) this.image(src, attribute(m[3]!, 'alt') ?? '');
     } else if (tag === 'a') {
       if (closing) this.endLink();
-      else this.startLink(this.r.link(attribute(m[3]!, 'href') ?? ''));
+      else this.startLink(attribute(m[3]!, 'href') ?? '');
     } else if (closing) {
       const i = this.open.findLastIndex((o) => o.tag === tag);
       if (i >= 0) this.open.splice(i, 1);
@@ -204,12 +233,12 @@ class Line {
           this.text('\n', extra);
           break;
         case 'link':
-          this.startLink(this.r.link(String(t.href)));
+          this.startLink(String(t.href));
           this.tokens(t.tokens ?? [], extra);
           this.endLink();
           break;
         case 'image':
-          this.image(this.r.link(String(t.href)), decodeEntities(String(t.text ?? '')));
+          this.image(String(t.href), decodeEntities(String(t.text ?? '')));
           break;
         case 'inlineMath':
           this.nodes.push({ type: 'equation', expression: String(t.text) });
@@ -219,7 +248,7 @@ class Line {
           const label = String(t.text) || String(t.target);
           if (target !== null && 'file' in target) this.after.push(fileBlock(target, /^\d+(x\d+)?$/.test(String(t.text)) ? '' : String(t.text)));
           else if (target === null) this.text(label, extra);
-          else this.put(target, [{ type: 'text', text: String(t.text) || ('page' in target ? target.title : label) }]);
+          else this.put(target, [{ type: 'text', text: String(t.text) || ('page' in target ? target.title : label) }], String(t.target));
           break;
         }
         case 'html':
@@ -309,7 +338,7 @@ function quote(t: Tokens.Blockquote, r: Resolver): NewBlock {
     const rest = blocksOf(marked.lexer(t.text.slice(alert[0].length)), r);
     const title = alert[2]!.trim();
     if (title !== '') rest.unshift(...paragraph(marked.Lexer.lexInline(title, marked.defaults), r));
-    return withText('callout', rest, { emoji: ALERTS[kind] ?? '💡' });
+    return withText('callout', rest, { emoji: Object.hasOwn(ALERTS, kind) ? ALERTS[kind] : '💡' });
   }
   const inside = blocksOf(inner, r);
   // paragraphs only: one quote with empty lines between them
@@ -322,9 +351,17 @@ function quote(t: Tokens.Blockquote, r: Resolver): NewBlock {
 function list(t: Tokens.List, r: Resolver): NewBlock[] {
   return t.items.map((item, i) => {
     const inside = blocksOf(item.tokens, r);
-    const props: Record<string, unknown> = item.task ? { checked: item.checked === true } : {};
-    if (!item.task && t.ordered && i === 0 && typeof t.start === 'number' && t.start !== 1) props.start = t.start;
-    return withText(item.task ? 'to_do' : t.ordered ? 'numbered_list_item' : 'bulleted_list_item', inside, props);
+    // a to-do with no words yet: Markdown itself does not count that as a task
+    const empty = item.task ? null : /^\s*\[([ xX])\][ \t]*(?:\n|$)/.exec(item.text);
+    const first = inside[0];
+    if (empty && first?.type === 'paragraph' && Array.isArray(first.content) && first.content[0]?.type === 'text') {
+      first.content[0].text = first.content[0].text.replace(/^\[[ xX]\]/, '');
+      first.content = trimmed(first.content);
+    }
+    const task = item.task || empty !== null;
+    const props: Record<string, unknown> = task ? { checked: item.checked === true || (empty !== null && empty[1] !== ' ') } : {};
+    if (!task && t.ordered && i === 0 && typeof t.start === 'number' && t.start !== 1) props.start = t.start;
+    return withText(task ? 'to_do' : t.ordered ? 'numbered_list_item' : 'bulleted_list_item', inside, props);
   });
 }
 
@@ -336,16 +373,20 @@ function cellNodes(tokens: Token[], r: Resolver, after: NewBlock[]): InlineNode[
 }
 
 /** Text between an opening and its own closing tag, over as many tokens as it takes. */
-function element(tokens: Token[], at: number, tag: string): { inner: string; next: number } | null {
-  let raw = '';
-  const open = new RegExp(`<${tag}\\b[^>]*>`, 'gi');
-  const shut = new RegExp(`</${tag}\\s*>`, 'gi');
+function element(tokens: Token[], at: number, tag: string, depths: Map<string, number[]>): { inner: string; next: number } | null {
+  // counted once for all tokens: a file with thousands of tags that are never closed must not take minutes
+  let change = depths.get(tag);
+  if (!change) {
+    const open = new RegExp(`<${tag}\\b[^>]*>`, 'gi');
+    const shut = new RegExp(`</${tag}\\s*>`, 'gi');
+    // code between them may show the same tags: only real HTML counts
+    depths.set(tag, (change = tokens.map((t) => (t.type === 'html' ? (t.raw.match(open)?.length ?? 0) - (t.raw.match(shut)?.length ?? 0) : 0))));
+  }
+  let depth = 0;
   for (let i = at; i < tokens.length; i += 1) {
-    raw += tokens[i]!.raw;
-    if (tokens[i]!.type !== 'html') continue;
-    // code between them may show the same tags: only real HTML counts, which this token is
-    const depth = (raw.match(open)?.length ?? 0) - (raw.match(shut)?.length ?? 0);
-    if (depth > 0) continue;
+    depth += change[i]!;
+    if (tokens[i]!.type !== 'html' || depth > 0) continue;
+    const raw = tokens.slice(at, i + 1).map((t) => t.raw).join('');
     const end = raw.toLowerCase().lastIndexOf(`</${tag}`);
     if (end < 0) return null;
     const tail = raw.slice(end).replace(/^<\/[^>]*>/, '');
@@ -366,15 +407,30 @@ function rawHtml(text: string, r: Resolver): NewBlock[] {
   return [block('code', [{ type: 'text', text: text.trim() }], { language: 'html' })];
 }
 
+const labelKey = (label: string): string => label.replace(/\s+/g, ' ').trim().toLowerCase();
+
+function countLabels(tokens: Token[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const m of tokens.map((t) => t.raw).join('').matchAll(/\[([^[\]]+)\]/g)) out.set(labelKey(m[1]!), (out.get(labelKey(m[1]!)) ?? 0) + 1);
+  return out;
+}
+
 function blocksOf(tokens: Token[], r: Resolver): NewBlock[] {
   const out: NewBlock[] = [];
+  const depths = new Map<string, number[]>();
+  let labels: Map<string, number> | null = null;
   for (let i = 0; i < tokens.length; i += 1) {
     const t = tokens[i] as Tokens.Generic;
     switch (t.type) {
       case 'space':
-      case 'def':
       case 'checkbox':
         break;
+      case 'def': {
+        // "[1]: https://..." belongs to a link in the text. One that no link uses is a line the person wrote.
+        labels ??= countLabels(tokens);
+        if ((labels.get(labelKey(String(t.raw).slice(String(t.raw).indexOf('[') + 1).split(']')[0]!)) ?? 0) < 2) out.push(block('paragraph', [{ type: 'text', text: String(t.raw).trim() }]));
+        break;
+      }
       case 'heading': {
         const line = new Line(r);
         line.tokens(t.tokens ?? []);
@@ -411,7 +467,7 @@ function blocksOf(tokens: Token[], r: Resolver): NewBlock[] {
       }
       case 'html': {
         const tag = /^\s*<(details|aside)\b/i.exec(String(t.text))?.[1]?.toLowerCase();
-        const el = tag === undefined ? null : element(tokens, i, tag);
+        const el = tag === undefined ? null : element(tokens, i, tag, depths);
         if (el === null) {
           out.push(...rawHtml(String(t.text), r));
           break;
@@ -443,6 +499,13 @@ export function readMarkdown(text: string, resolver: Resolver): NewBlock[] {
     front.push(block('code', [{ type: 'text', text: m[1]! }], { language: 'yaml' }));
     src = src.slice(m[0].length);
   }
-  const body = blocksOf(marked.lexer(src), resolver);
+  let body: NewBlock[];
+  try {
+    body = blocksOf(marked.lexer(src), resolver);
+  } catch (err) {
+    if (!(err instanceof RangeError)) throw err;
+    // lists or quotes nested a thousand deep: the text as it is, rather than no import at all
+    body = [block('code', [{ type: 'text', text: src }], { language: 'markdown' })];
+  }
   return body[0]?.type === 'heading' ? [body[0], ...front, ...body.slice(1)] : [...front, ...body];
 }

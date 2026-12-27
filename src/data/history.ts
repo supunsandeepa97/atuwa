@@ -106,8 +106,8 @@ function thinOut(ctx: Ctx, pageId: string): void {
   let bytes = 0;
   const drop = ctx.db.prepare('delete from page_versions where id = ?');
   rows.forEach((r, i) => {
-    const age = (now - Date.parse(r.saved_at)) / 86_400_000;
-    const day = r.saved_at.slice(0, 10);
+    const age = (now - Date.parse(r.taken_at)) / 86_400_000; // not saved_at: the text of a page last changed long ago was kept just now
+    const day = r.taken_at.slice(0, 10);
     const dayTaken = days.has(day);
     days.add(day);
     // the newest one always stays, however large or old it is

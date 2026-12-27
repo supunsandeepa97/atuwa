@@ -48,18 +48,18 @@ function all(root: string): string[] {
 }
 
 /** A zip with these files, written by hand so that bad names can be put in too. */
-function zip(files: Record<string, string | Buffer>, opts: { lie?: boolean } = {}): Buffer {
+function zip(files: Record<string, string | Buffer>, opts: { lie?: boolean; unmarked?: boolean; latin?: boolean } = {}): Buffer {
   const parts: Buffer[] = [];
   const list: Buffer[] = [];
   let at = 0;
   for (const [name, data] of Object.entries(files)) {
     const raw = Buffer.from(data as string);
     const packed = deflateRawSync(raw);
-    const n = Buffer.from(name);
+    const n = Buffer.from(name, opts.latin ? 'latin1' : 'utf8');
     const h = Buffer.alloc(30);
     h.writeUInt32LE(0x04034b50, 0);
     h.writeUInt16LE(20, 4);
-    h.writeUInt16LE(0x800, 6);
+    h.writeUInt16LE(opts.unmarked || opts.latin ? 0 : 0x800, 6);
     h.writeUInt16LE(8, 8);
     h.writeUInt32LE(crc32(raw), 14);
     h.writeUInt32LE(packed.length, 18);
@@ -184,6 +184,15 @@ test('import: a zip, a zip in a zip, and a single file', async (t) => {
   assert.deepEqual(listBlocks(ctx, report.pageId)[0]!.content, [{ type: 'text', text: 'café' }]);
   assert.equal(statSync(dir).isDirectory(), true);
   assert.deepEqual(readdirSync(dir).sort(), ['Solo.md', 'data', 'one.zip', 'two.zip'], 'nothing is unpacked');
+});
+
+test('import: names in a zip that does not say they are UTF-8 are read right', async (t) => {
+  const { dir, ctx } = place(t);
+  writeFileSync(join(dir, 'mac.zip'), zip({ 'Café සටහන.md': 'x' }, { unmarked: true }));
+  // the oldest zips: letters of DOS, where 0x82 is é
+  writeFileSync(join(dir, 'dos.zip'), zip({ 'Caf\x82.md': 'x' }, { latin: true }));
+  assert.equal((await run(ctx, join(dir, 'mac.zip'))).report.title, 'Café සටහන');
+  assert.equal((await run(ctx, join(dir, 'dos.zip'))).report.title, 'Café');
 });
 
 test('import: a bad zip is refused in plain words and changes nothing', async (t) => {

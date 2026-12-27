@@ -89,7 +89,7 @@ function isInlineNode(value: unknown): boolean {
       return Object.values(value.styles).every((v) => typeof v === 'boolean' || typeof v === 'string');
     }
     case 'link':
-      return typeof value.href === 'string' && isInlineList(value.content);
+      return typeof value.href === 'string' && isInlineList(value.content) && !(value.content as unknown[]).some((n) => isRecord(n) && n.type === 'link'); // the editor cannot draw a link in a link
     case 'mention':
       return typeof value.pageId === 'string';
     case 'date':

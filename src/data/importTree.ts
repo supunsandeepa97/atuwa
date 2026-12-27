@@ -121,19 +121,26 @@ export function planImport(input: ImportInput): ImportPlan {
   for (let f = folder(''); f.files.length === 0 && f.dirs.size === 1; f = folder(top)) top = [...f.dirs][0]!;
 
   // ----- pages, tables and the folders that belong to them -----
-  const drafts = new Map<string, Draft>(); // by path of its file or folder, normalised
+  const drafts = new Map<string, Draft>(); // by path of its file or folder
+  const anyCase = new Map<string, Draft>(); // the same for links: a link may write a name in other capitals
+  const list: Draft[] = [];
+  const known = (path: string, d: Draft): void => {
+    drafts.set(path, d);
+    if (!anyCase.has(norm(path))) anyCase.set(norm(path), d);
+  };
   const byNotionId = new Map<string, Draft>();
   const byName = new Map<string, string[]>(); // file name -> paths, for [[links]]
   for (const p of paths) {
     const key = norm(nameOf(p));
     byName.set(key, [...(byName.get(key) ?? []), p]);
   }
-  for (const list of byName.values()) list.sort((a, b) => a.length - b.length || natural.compare(a, b));
+  for (const same of byName.values()) same.sort((a, b) => a.length - b.length || natural.compare(a, b));
 
   const make = (path: string, md: string | null, title: string): Draft => {
     const id = NOTION_ID.exec(stem(nameOf(path)).replace(/_all$/i, ''))?.[1]?.toLowerCase() ?? null;
-    const d: Draft = { key: norm(path), title, blocks: [], table: null, children: [], md, notionId: id };
-    drafts.set(d.key, d);
+    const d: Draft = { key: path, title, blocks: [], table: null, children: [], md, notionId: id };
+    known(path, d);
+    list.push(d);
     if (id !== null) byNotionId.set(id, d);
     return d;
   };
@@ -144,6 +151,7 @@ export function planImport(input: ImportInput): ImportPlan {
     const owners = new Map<string, Draft>(); // full name without ending -> page or table
     const loose = new Map<string, Draft>(); // the same without Notion's id
     const own = (name: string, d: Draft): void => {
+      if (!owners.has(name)) owners.set(name, d);
       if (!owners.has(norm(name))) owners.set(norm(name), d);
       if (!loose.has(norm(bare(name)))) loose.set(norm(bare(name)), d);
     };
@@ -153,11 +161,11 @@ export function planImport(input: ImportInput): ImportPlan {
       const name = stem(nameOf(p)).replace(/_all$/i, '');
       tables.set(name, [...(tables.get(name) ?? []), p]);
     }
-    for (const [name, list] of tables) {
-      const best = list.find((p) => /_all\.csv$/i.test(p)) ?? list[0]!;
+    for (const [name, both] of tables) {
+      const best = both.find((p) => /_all\.csv$/i.test(p)) ?? both[0]!;
       const rows = readCsv(input.texts.get(best) ?? '');
       const d = make(best, null, bare(name));
-      for (const p of list) drafts.set(norm(p), d);
+      for (const p of both) known(p, d);
       d.table = { columns: rows[0] ?? [], rows: rows.slice(1) };
       out.push(d);
       own(name, d);
@@ -171,9 +179,13 @@ export function planImport(input: ImportInput): ImportPlan {
     for (const sub of dirs) {
       if (!hasText.has(sub)) continue; // only pictures and files in it
       const name = nameOf(sub);
-      const owner = owners.get(norm(name)) ?? loose.get(norm(bare(name)));
+      const owner = owners.get(name) ?? owners.get(norm(name)) ?? loose.get(norm(bare(name)));
       const inside = readFolder(sub);
-      if (owner) owner.children.push(...inside);
+      if (owner?.table) {
+        // the pages in a table's folder are its rows; a table there cannot be a row and stands beside it
+        owner.children.push(...inside.filter((d) => d.table === null));
+        out.push(...inside.filter((d) => d.table !== null));
+      } else if (owner) owner.children.push(...inside);
       else {
         const d = make(sub, null, bare(name) || name);
         d.children = inside;
@@ -185,12 +197,13 @@ export function planImport(input: ImportInput): ImportPlan {
   const children = readFolder(top);
 
   // ----- what links stand for -----
-  const real = new Map(paths.map((p) => [norm(p), p]));
+  const real = new Set(paths);
+  const realAnyCase = new Map([...paths].reverse().map((p) => [norm(p), p]));
   const used = new Set<string>();
   const target = (path: string): Target => {
-    const page = drafts.get(norm(path));
+    const page = drafts.get(path) ?? (real.has(path) ? undefined : anyCase.get(norm(path)));
     if (page) return { page: page.key, title: page.title };
-    const file = real.get(norm(path));
+    const file = real.has(path) ? path : realAnyCase.get(norm(path));
     if (file === undefined) return null;
     used.add(file);
     return { file, name: nameOf(file), kind: input.kindOf(nameOf(file)) };
@@ -211,6 +224,14 @@ export function planImport(input: ImportInput): ImportPlan {
         const hit = at === null || at === '' ? null : (target(at) ?? target(`${at}.md`));
         if (hit !== null) return hit;
       }
+      // Obsidian writes addresses from the top of the vault, or only the file's name
+      for (const p of [decode(path), decode(path.replace(/[?#].*$/, ''))]) {
+        const at = join(top, p);
+        const hit = at === null || at === '' ? null : (target(at) ?? target(`${at}.md`));
+        if (hit !== null) return hit;
+        const named = p.includes('/') ? undefined : (byName.get(norm(p))?.[0] ?? byName.get(norm(`${p}.md`))?.[0]);
+        if (named !== undefined) return target(named);
+      }
       return null;
     },
     wiki: (name) => {
@@ -225,8 +246,7 @@ export function planImport(input: ImportInput): ImportPlan {
   });
 
   // ----- titles first (links are compared with them), then the text -----
-  const pages = new Set(drafts.values());
-  for (const d of pages) {
+  for (const d of list) {
     if (d.md === null) continue;
     const first = /^\s*#[ \t]+(.+?)[ \t]*#*[ \t]*(?:\n|$)/.exec((input.texts.get(d.md) ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
     if (!first) continue;
@@ -235,18 +255,19 @@ export function planImport(input: ImportInput): ImportPlan {
     // the first heading is the title when the file is named after it
     if (said !== '' && (d.notionId !== null || norm(fileTitle(said)).startsWith(norm(d.title)) || norm(d.title).replace(/ \d+$/, '') === norm(fileTitle(said)))) d.title = said.slice(0, MAX_TITLE);
   }
-  for (const d of pages) {
+  for (const d of list) {
     if (d.md === null) continue;
     d.blocks = readMarkdown(input.texts.get(d.md) ?? '', resolver(dirOf(d.md)));
     const h = d.blocks[0];
     if (h?.type === 'heading' && h.props.level === 1 && plainText(h.content).replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) === d.title) d.blocks.shift();
   }
-  for (const d of pages) {
-    if (d.table !== null) matchRows(d, (cell) => tableFiles(cell, resolver(dirOf(d.key === norm(top) ? top : (real.get(d.key) ?? d.key)))));
+  const titleOf = (key: string): string => drafts.get(key.slice(PAGE_KEY.length))?.title ?? '';
+  for (const d of list) {
+    if (d.table !== null) matchRows(d, (cell) => tableFiles(cell, resolver(dirOf(d.key))), titleOf);
     // sub-pages in the order the page names them
     const order = new Map<string, number>();
-    const walk = (list: NewBlock[]): void => {
-      for (const b of list) {
+    const walk = (blocks: NewBlock[]): void => {
+      for (const b of blocks) {
         if (typeof b.refPageId === 'string' && !order.has(b.refPageId)) order.set(b.refPageId, order.size);
         walk(b.children);
       }
@@ -275,34 +296,46 @@ function tableFiles(cell: string, r: Resolver): { fileId: string; name: string }
   return out.length > 0 ? out : null;
 }
 
+/** Equal but for spaces and the address Notion puts behind a page's name, as in "Plan (Plans/Plan.md)". */
+function sameValue(a: string, b: string): boolean {
+  const plain = (v: string): string => v.replace(/\s*\([^()]*(?:\/|\.md|\.csv|%20)[^()]*\)/g, '').replace(/\s+/g, ' ').trim();
+  return plain(a) === plain(b);
+}
+
 interface RowPlan extends PlannedPage {
   cells: string[];
   files: Map<number, { fileId: string; name: string }[]>;
 }
 
 /** Puts the row pages of a table with its rows. The page repeats the values above its text: those lines go. */
-function matchRows(d: Draft, filesIn: (cell: string) => { fileId: string; name: string }[] | null): void {
+function matchRows(d: Draft, filesIn: (cell: string) => { fileId: string; name: string }[] | null, titleOf: (key: string) => string): void {
   const table = d.table!;
   if (table.columns.length === 0) table.columns = ['Name'];
   const waiting = [...d.children];
-  const names = new Set(table.columns.slice(1).map((c) => c.trim().toLowerCase()));
-  const said = new Map<PlannedPage, string[]>();
+  const names = table.columns.map((c, i) => (i === 0 ? '' : c.trim().toLowerCase()));
+  const said = new Map<PlannedPage, { column: number; value: string }[]>();
   for (const page of waiting) {
     const first = page.blocks[0];
     if (first?.type !== 'paragraph' || first.children.length > 0) continue;
-    const lines = plainText(first.content).split('\n').map((l) => l.trim());
-    if (lines.length > 0 && lines.every((l) => names.has(l.slice(0, Math.max(0, l.indexOf(':'))).trim().toLowerCase()))) {
-      page.blocks.shift();
-      said.set(page, lines.map((l) => l.slice(l.indexOf(':') + 1).trim()));
-    }
+    const words = (nodes: InlineNode[]): string => nodes.map((n) => (n.type === 'mention' ? titleOf(n.pageId) : n.type === 'link' ? words(n.content) : plainText([n]))).join('');
+    if (!Array.isArray(first.content)) continue;
+    const lines = words(first.content).split('\n').map((l) => {
+      const name = l.slice(0, Math.max(0, l.indexOf(':'))).trim().toLowerCase();
+      return { column: name === '' ? -1 : names.indexOf(name), value: l.slice(l.indexOf(':') + 1).trim() };
+    });
+    if (lines.every((l) => l.column > 0)) said.set(page, lines);
   }
   const titleKey = (t: string): string => norm(t.replace(/\s+/g, ' ').trim());
   const rows = table.rows.map((cells): RowPlan => {
     const same = waiting.filter((p) => titleKey(p.title) === titleKey(cells[0] ?? '') || (cells[0] === '' && p.title === 'Untitled'));
     // rows with the same name: the page whose values are this row's
-    const score = (p: PlannedPage): number => (said.get(p) ?? []).filter((v) => v !== '' && cells.includes(v)).length;
+    const score = (p: PlannedPage): number => (said.get(p) ?? []).filter((l) => l.value !== '' && sameValue(l.value, cells[l.column] ?? '')).length;
     const page = same.sort((a, b) => score(b) - score(a))[0];
-    if (page) waiting.splice(waiting.indexOf(page), 1);
+    if (page) {
+      waiting.splice(waiting.indexOf(page), 1);
+      // only lines the row really repeats go: anything else is the page's own text
+      if (said.get(page)?.every((l) => sameValue(l.value, cells[l.column] ?? ''))) page.blocks.shift();
+    }
     const files = new Map<number, { fileId: string; name: string }[]>();
     cells.forEach((c, i) => {
       const f = i === 0 || c === '' ? null : filesIn(c);
