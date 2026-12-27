@@ -110,6 +110,8 @@ function macKeys(page: Page): void {
 export async function start(dataDir: string, extraEnv: Record<string, string> = {}, switches: string[] = []): Promise<ElectronApplication> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE' && k !== 'NOTESAPP_GDRIVE_TEST_SERVER' && k !== 'NOTESAPP_UPDATE_TEST_SERVER') env[k] = v;
+  // no test asks the real GitHub for a newer version (nothing listens on this port)
+  env.NOTESAPP_UPDATE_TEST_SERVER = 'http://127.0.0.1:9';
   Object.assign(env, extraEnv);
   env.NOTESAPP_DATA_DIR = dataDir;
   const app = await electron.launch({ args: [...switches, APP_DIR], cwd: APP_DIR, env });

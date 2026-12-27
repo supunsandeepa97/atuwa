@@ -237,6 +237,7 @@ test('a newer version is announced once, can be hidden, and the check can be swi
 
     // switched off before the first check: nothing is asked at all
     const quiet = await launch(freshDataDir(), env);
+    await expect(quiet.page.getByTestId('app')).toHaveAttribute('data-ready', 'true');
     await quiet.page.keyboard.press('Control+Comma');
     await quiet.page.getByTestId('settings-section-about').click();
     await quiet.page.getByTestId('update-check').click();
