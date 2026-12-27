@@ -363,6 +363,7 @@ test('import: a picture that is a link is one link, never a link in a link', () 
 test('import: words in angle brackets, odd names and lines that look like definitions stay', () => {
   assert.equal(textOf('Use List<String> here, a <placeholder> and x<y>z, <b>bold</b>'), 'Use List<String> here, a <placeholder> and x<y>z, bold');
   assert.equal(textOf('<your name>'), '<your name>');
+  assert.equal(textOf('Write <title> here. <time datetime="2026">Now</time> <svg width="1"><path d="M0"/></svg>'), 'Write <title> here. Now');
   assert.equal(textOf('b &toString; &constructor; &amp;'), 'b &toString; &constructor; &');
   assert.deepEqual(readMarkdown('> [!constructor] Hi', NOWHERE)[0]!.props, { emoji: '💡' });
   assert.equal(textOf('[note]: remember'), '[note]: remember');

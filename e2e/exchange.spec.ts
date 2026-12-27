@@ -9,6 +9,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeApp, freshDataDir, launch, SHOTS_DIR, test } from './launch.ts';
 import { newPage, readDb, saved } from './helpers.ts';
+import { createCommands } from '../src/data/commands.ts';
+import type { Ctx } from '../src/data/context.ts';
+import { openDatabase } from '../src/data/db.ts';
+import { uuidv7 } from '../src/data/ids.ts';
+import { keysBetween } from '../src/data/order.ts';
+import { BLOCK_TYPES } from '../src/data/types.ts';
+import type { BlockInput } from '../src/data/types.ts';
+import { zip } from '../src/main/exchange/testZip.ts';
 
 mkdirSync(SHOTS_DIR, { recursive: true });
 const shot = (name: string): string => join(SHOTS_DIR, name);
@@ -238,4 +246,80 @@ test('a newer version is announced once, can be hidden, and the check can be swi
   } finally {
     server.close();
   }
+});
+
+test('import: a zip with names in Sinhala and French comes in with its pictures and film', async () => {
+  const dir = temp();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const film = readFileSync(join(import.meta.dirname, 'fixtures', 'clip.webm'));
+  const md = '# Café සටහන\n\n[![badge](https://img.example/b.svg)](https://example.com)\n\nUse <name> here\n\nRun [`npm`](https://example.com) and **`node`**\n\n![](රූපය.png)\n\n![](clip.webm)\n\n> [!note] Hi\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n$$\nx^2\n$$\n\n```js\nlet a;\n```\n';
+  writeFileSync(join(dir, 'notes.zip'), zip({ 'Café සටහන.md': md, 'රූපය.png': png, 'clip.webm': film }, { unmarked: true }));
+  const run = await launch();
+  const { page, app, dataDir } = run;
+  await expect(page.getByTestId('app')).toHaveAttribute('data-ready', 'true');
+  await pick(app, join(dir, 'notes.zip'));
+  await page.keyboard.press('Control+Comma');
+  await page.getByTestId('settings-section-exchange').click();
+  await page.getByTestId('import-file').click();
+  await expect(page.getByTestId('exchange-done')).toContainText('1 page, 2 files');
+  await page.getByTestId('import-open').click();
+  await expect(page.getByTestId('page-title')).toHaveValue('Café සටහන');
+  await expect(page.getByTestId('page-content')).toContainText('Use <name> here');
+  await expect(page.getByTestId('page-content')).toContainText('Run npm and node');
+  await expect(page.getByTestId('page-content').locator('img[src^="notesfile:"]')).toHaveCount(1);
+  expect(readDb(dataDir, 'select 1 from files')).toHaveLength(2);
+  expect(run.problems).toEqual([]);
+  expect(run.outside).toEqual([]);
+  await closeApp(run);
+});
+
+test('page history draws every kind of block, in dark mode too', async () => {
+  // a page with one of each, changed once, made without a window
+  const dataDir = freshDataDir();
+  const ctx: Ctx = { db: openDatabase(join(dataDir, 'notes.db')), now: () => new Date(), dataDir };
+  const cmd = createCommands(ctx);
+  const { page: other } = cmd['page.create']({ parentId: null, title: 'Other' });
+  const { page: all } = cmd['page.create']({ parentId: null, title: 'All kinds' });
+  cmd['page.create']({ parentId: all.id, title: 'Inside' });
+  cmd['database.create']({ parentId: all.id, inline: true, title: 'Table', names: { title: 'Name', tags: 'Tags', view: 'Table' } });
+  const types = BLOCK_TYPES.filter((x) => !['child_page', 'child_database', 'column_list', 'column'].includes(x));
+  const keys = keysBetween('a9', null, types.length + 1);
+  const make = (type: BlockInput['type'], position: string, parentBlockId: string | null = null): BlockInput => ({
+    id: uuidv7(),
+    parentBlockId,
+    position,
+    type,
+    props: type === 'bookmark' ? { url: 'https://example.com', title: 'Example' } : type === 'callout' ? { emoji: '🔥' } : type === 'heading' ? { level: 2 } : {},
+    content: type === 'table' ? { type: 'table', rows: [[[{ type: 'text', text: 'cell' }]]] } : type === 'equation' ? [{ type: 'equation', expression: 'x^2' }] : ['paragraph', 'heading', 'bulleted_list_item', 'numbered_list_item', 'to_do', 'toggle', 'quote', 'callout', 'code'].includes(type) ? [{ type: 'text', text: `one ${type}` }] : [],
+    ...(type === 'link_to_page' ? { refPageId: other.id } : {}),
+  });
+  const columns = make('column_list', keys.at(-1)!);
+  const left = make('column', 'a0', columns.id);
+  const right = make('column', 'a1', columns.id);
+  const upserts = [...types.map((x, i) => make(x, keys[i]!)), columns, left, right, make('paragraph', 'a0', left.id), make('paragraph', 'a0', right.id)];
+  cmd['blocks.save']({ pageId: all.id, baseRevision: cmd['page.get']({ pageId: all.id }).revision, upserts, deletes: [] });
+  cmd['blocks.save']({ pageId: all.id, baseRevision: cmd['page.get']({ pageId: all.id }).revision, upserts: [], deletes: upserts.filter((b) => b.type === 'quote').map((b) => b.id) });
+  expect(cmd['history.list']({ pageId: all.id })).toHaveLength(1);
+  ctx.db.close();
+
+  const run = await launch(dataDir);
+  const { page } = run;
+  await expect(page.getByTestId('app')).toHaveAttribute('data-ready', 'true');
+  await page.locator('[data-testid="tree-row"]').filter({ hasText: 'All kinds' }).click();
+  await expect(page.getByTestId('page-title')).toHaveValue('All kinds');
+  for (const theme of ['light', 'dark']) {
+    await page.keyboard.press('Control+Comma');
+    await page.getByTestId('theme-control').locator(`[data-value="${theme}"]`).click();
+    await page.keyboard.press('Escape');
+    await pageMenu(page, 'history');
+    for (const words of ['one quote', 'one toggle', 'one callout', 'cell', 'Inside', 'Table', 'Other']) await expect(page.getByTestId('history-preview')).toContainText(words);
+    await page.screenshot({ path: shot(`history-all-${theme}.png`) });
+    await page.keyboard.press('Escape');
+  }
+  await pageMenu(page, 'history');
+  await page.getByTestId('history-restore').click();
+  await expect(page.getByTestId('page-content')).toContainText('one quote');
+  expect(readDb(dataDir, 'select 1 from pages where trashed_at is not null')).toHaveLength(0);
+  expect(run.problems).toEqual([]);
+  await closeApp(run);
 });

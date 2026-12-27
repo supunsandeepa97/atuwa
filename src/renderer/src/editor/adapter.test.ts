@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { BlockNoteEditor } from '@blocknote/core';
 import { assignPositions, diffBlocks, fingerprint, inlineToEditor, inlineToStored, toBlockInputs, toEditorBlocks, UnmappedBlockError } from './adapter.ts';
 import type { EditorBlock } from './adapter.ts';
 import { isOrderKey } from '../../../data/order.ts';
 import { isValidContent } from '../../../data/richtext.ts';
+import { readMarkdown } from '../../../data/markdownIn.ts';
 import { BLOCK_TYPES } from '../../../data/types.ts';
 import type { Block } from '../../../data/types.ts';
 
@@ -163,4 +165,20 @@ test('diff: only blocks that differ are sent, and blocks that are gone are delet
   // nesting a block under another changes that block only
   const nested = [para('a', 'one', [para('b', 'two')]), para('c', 'three')];
   assert.deepEqual(diffBlocks(base, toBlockInputs(nested, known)).upserts.map((u) => [u.id, u.parentBlockId]), [['b', 'a']]);
+});
+
+test('text the editor would refuse opens all the same: code that is bold or a link, a link in a link', () => {
+  const styles = ['bold', 'italic', 'underline', 'strike', 'code'];
+  const nodes = styles.flatMap((a) => styles.map((b) => ({ type: 'text' as const, text: `${a} ${b} `, styles: { [a]: true, [b]: true } })));
+  const old = [...nodes, ...nodes.map((n) => ({ type: 'link' as const, href: 'https://example.com', content: [n, { type: 'link' as const, href: 'https://example.org', content: [n] }] }))];
+  const editor = BlockNoteEditor.create({ initialContent: [{ type: 'paragraph', content: inlineToEditor(old) as never }] });
+  assert.equal(editor.document.length, 1);
+
+  const none = { link: (a: string) => ({ web: a }), wiki: () => null };
+  const md = 'See [`code`](https://example.com), **`bold code`**, *`x`*, ~~`y`~~, <b><code>z</code></b>, [**b** `c` ![p](https://example.com/p.png)](https://example.com)';
+  for (const b of readMarkdown(md, none)) {
+    const inline = inlineToEditor(b.content as never);
+    assert.deepEqual(inlineToStored(inline as never), inlineToStored(inlineToEditor(inlineToStored(inline as never)) as never));
+    BlockNoteEditor.create({ initialContent: [{ type: 'paragraph', content: inline }] } as never);
+  }
 });

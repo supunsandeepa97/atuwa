@@ -96,6 +96,11 @@ const TAGS = new Set(
   ('a abbr address article aside b bdi bdo big blockquote br button caption center cite code col colgroup dd del details dfn div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i ' +
     'img ins kbd li main mark nav ol p picture pre q rp rt ruby s samp section small span strike strong sub summary sup table tbody td tfoot th thead tr tt u ul wbr').split(' '),
 );
+/** Tags of web pages whose names people also write as "fill this in": alone, as in <title>, they are words. */
+const PAGE_TAGS = new Set(
+  ('area base body button canvas data datalist dialog fieldset form g head hgroup html input label legend link map menu meta meter noscript object optgroup option output param path picture progress ' +
+    'rect circle line polygon script search select slot style svg symbol template textarea time title track use').split(' '),
+);
 /** Tags that show something from an address. */
 const MEDIA = new Set(['img', 'video', 'audio', 'source', 'iframe', 'embed']);
 
@@ -122,6 +127,7 @@ class Line {
   private styles(extra: Styles): Styles | undefined {
     const all: Styles = { ...extra };
     for (const o of this.open) if (o.style !== null) all[o.style] = true;
+    if (all.code === true) return { code: true }; // the editor has no bold or slanted code
     return Object.keys(all).length > 0 ? all : undefined;
   }
 
@@ -149,7 +155,7 @@ class Line {
   /** A link with its text. A link to a file keeps the text here and puts the file after the line. */
   private put(target: Target, inner: InlineNode[], address: string): void {
     // a link holds text only: what a picture inside it stands for is said in words
-    const text = inner.flatMap((n) => (n.type === 'link' ? n.content : [n])).map((n): InlineNode => (n.type === 'equation' ? { type: 'text', text: n.expression } : n));
+    const text = inner.flatMap((n) => (n.type === 'link' ? n.content : [n])).map((n): InlineNode => (n.type === 'equation' ? { type: 'text', text: n.expression } : n.type === 'text' && n.styles?.code === true ? { type: 'text', text: n.text } : n)); // nor code that is a link
     const words = text.map((n) => (n.type === 'text' ? n.text : '')).join('');
     if (target === null) {
       this.nodes.push(...inner);
@@ -180,7 +186,8 @@ class Line {
   tag(html: string): void {
     const m = /^<(\/?)([a-z][a-z0-9]*)((?:[\s/][\s\S]*)?)>$/i.exec(html.trim());
     const tag = m?.[2]!.toLowerCase() ?? '';
-    if (!m || !(TAGS.has(tag) || MEDIA.has(tag))) {
+    const page = m !== null && PAGE_TAGS.has(tag) && (m[1] === '/' || m[3]!.trim() !== '');
+    if (!m || !(TAGS.has(tag) || MEDIA.has(tag) || page)) {
       if (!html.startsWith('<!--')) this.text(decodeEntities(html));
       return;
     }

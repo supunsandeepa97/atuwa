@@ -102,10 +102,12 @@ export function inlineToEditor(nodes: InlineNode[]): unknown[] {
   for (const node of nodes) {
     switch (node.type) {
       case 'text':
-        out.push({ type: 'text', text: node.text, styles: { ...(node.styles ?? {}) } });
+        // the editor refuses a page where code is also bold, coloured or anything else
+        out.push({ type: 'text', text: node.text, styles: node.styles?.code === true ? { code: true } : { ...(node.styles ?? {}) } });
         break;
       case 'link':
-        out.push({ type: 'link', href: node.href, content: inlineToEditor(node.content) });
+        // code in a link, or a link in a link, would stop the whole page from opening
+        out.push({ type: 'link', href: node.href, content: inlineToEditor(node.content.flatMap((n) => (n.type === 'link' ? n.content : [n])).map((n) => (n.type === 'text' && n.styles?.code === true ? { type: 'text', text: n.text } : n))) });
         break;
       case 'mention':
         out.push({ type: 'pageMention', props: { pageId: node.pageId } });
