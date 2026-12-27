@@ -16,6 +16,11 @@ interface DialogProps {
   children: ReactNode;
 }
 
+/** True while such a window is on screen: the app's own shortcuts wait until it is closed. */
+export function dialogOpen(): boolean {
+  return document.querySelector('[data-dialog]') !== null;
+}
+
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex="0"]';
 
 export function Dialog({ title, closeLabel, testId, onClose, className, children }: DialogProps) {
@@ -61,6 +66,7 @@ export function Dialog({ title, closeLabel, testId, onClose, className, children
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
+        data-dialog=""
         data-testid={testId}
         onKeyDown={onKeyDown}
         className={`flex max-w-9/10 flex-col overflow-hidden rounded-xl border border-border bg-surface-raised shadow-modal outline-none ${className}`}

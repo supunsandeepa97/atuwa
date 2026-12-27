@@ -8,6 +8,7 @@ import { Home } from './components/Home.tsx';
 import { MoveToDialog } from './components/MoveToDialog.tsx';
 import { AppNotice } from './components/AppNotice.tsx';
 import { PageTopBar } from './components/PageTopBar.tsx';
+import { dialogOpen } from './components/Dialog.tsx';
 import { ExchangeDialog } from './components/ExchangeDialog.tsx';
 import { PageView } from './components/PageView.tsx';
 import { copyPageLink, quickNote } from './lib/pageActions.ts';
@@ -90,7 +91,9 @@ export function App() {
     // a link to a page of this app was clicked (in a page, or "open" in the little link bar)
     const offLink = onEvent('app.openPage', ({ pageId: id }) => void openPage(id));
 
-    const offSettings = onEvent('app.openSettings', () => setSettingsOpen(true));
+    const offSettings = onEvent('app.openSettings', () => {
+      if (!dialogOpen()) setSettingsOpen(true);
+    });
 
     const onKey = (e: KeyboardEvent): void => {
       const main = mainKey(e);
@@ -102,6 +105,12 @@ export function App() {
       if (zoom !== null) {
         e.preventDefault();
         void call('window.zoom', { step: zoom }).catch(() => undefined);
+      } else if (dialogOpen()) {
+        // page history, export and import: no other page or window opens under or over them
+        if (main || (e.altKey && e.key.startsWith('Arrow'))) {
+          const inText = e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.tagName === 'INPUT');
+          if (!inText && !(plain && e.code === 'KeyC')) e.preventDefault();
+        }
       } else if (plain && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setSearchOpen(true);

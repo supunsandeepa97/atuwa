@@ -43,6 +43,10 @@ test('page history: an older version is shown and put back, and the text it repl
   await expect(page.getByTestId('history-version')).toHaveCount(1);
   await expect(page.getByTestId('history-preview')).toContainText('The first words');
   await page.screenshot({ path: shot('history.png') });
+  // the app's own shortcuts and stray letters wait until this window is closed
+  for (const key of ['Control+p', 'Control+f', 'Control+t', 'Control+Comma', 'x']) await page.keyboard.press(key);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(page.getByTestId('history-preview')).toContainText('The first words');
   await page.getByTestId('history-restore').click();
   await expect(page.getByTestId('page-history')).toHaveCount(0);
   await expect(page.getByTestId('page-content')).toContainText('The first words');

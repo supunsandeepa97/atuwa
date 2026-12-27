@@ -32,6 +32,7 @@ import { FindBar } from './FindBar.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { Menu } from './Menu.tsx';
 import type { MenuItem } from './Menu.tsx';
+import { dialogOpen } from './Dialog.tsx';
 import { PageHistory } from './PageHistory.tsx';
 import { PageTopBar } from './PageTopBar.tsx';
 import { DatabasePage } from './database/DatabasePage.tsx';
@@ -1070,7 +1071,7 @@ function PageBody({ loaded, reload, foreign }: { loaded: Loaded; reload: () => P
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (!(mainKey(e) && !e.altKey && !e.shiftKey && e.code === 'KeyF')) return;
-      if (getAppState().searchOpen || getAppState().trashOpen || document.querySelector('[data-testid="confirm-dialog"]')) return;
+      if (getAppState().searchOpen || getAppState().trashOpen || dialogOpen() || document.querySelector('[data-testid="confirm-dialog"]')) return;
       e.preventDefault();
       e.stopPropagation();
       const picked = window.getSelection()?.toString() ?? '';
